@@ -114,7 +114,8 @@ class JobRepository:
         if record is None:
             return None
         record.status = status
-        record.error_message = error_message
+        record_any: Any = record
+        record_any.error_message = error_message
         self.session.flush()
         return record
 
@@ -132,7 +133,8 @@ class JobRepository:
             raise InvalidJobStatusTransition(job_id, record.status, status)
 
         record.status = status
-        record.error_message = error_message
+        record_any: Any = record
+        record_any.error_message = error_message
         if status in TERMINAL_JOB_STATUSES and record.completed_at is None:
             record.completed_at = utc_now()
         self.session.flush()

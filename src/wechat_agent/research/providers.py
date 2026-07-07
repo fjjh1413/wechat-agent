@@ -8,13 +8,11 @@ from wechat_agent.research.sources import score_source
 
 
 class AsyncPostClient(Protocol):
-    async def post(self, url: str, **kwargs: Any) -> httpx.Response:
-        ...
+    async def post(self, url: str, **kwargs: Any) -> httpx.Response: ...
 
 
 class ResearchProvider(Protocol):
-    async def search(self, request: ResearchRequest) -> list[SourceDocument]:
-        ...
+    async def search(self, request: ResearchRequest) -> list[SourceDocument]: ...
 
 
 class ResearchProviderError(RuntimeError):
@@ -39,7 +37,7 @@ class BaseSearchProvider:
 
     async def aclose(self) -> None:
         if self._owns_client and hasattr(self._client, "aclose"):
-            await self._client.aclose()  # type: ignore[attr-defined]
+            await self._client.aclose()
 
     async def __aenter__(self) -> "BaseSearchProvider":
         return self
@@ -242,12 +240,18 @@ def _source_from_result(
     content: str,
     provider_score: float | None,
 ) -> SourceDocument:
-    return SourceDocument(
-        url=url,
-        title=title,
-        content=content,
-        credibility_score=score_source(url=url, content=content, provider_score=provider_score),
-        provider=provider,
+    return SourceDocument.model_validate(
+        {
+            "url": url,
+            "title": title,
+            "content": content,
+            "credibility_score": score_source(
+                url=url,
+                content=content,
+                provider_score=provider_score,
+            ),
+            "provider": provider,
+        }
     )
 
 

@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
@@ -30,6 +30,9 @@ from wechat_agent.research.service import ResearchConfigurationError, ResearchSe
 from wechat_agent.wechat.client import WeChatAPIError, WeChatClient
 
 router = APIRouter()
+
+ResearchProviderName = Literal["tavily", "firecrawl", "exa"]
+SUPPORTED_RESEARCH_PROVIDERS: tuple[ResearchProviderName, ...] = ("tavily", "firecrawl", "exa")
 
 
 @router.get("/health")
@@ -136,7 +139,7 @@ async def generate_article_draft(
     draft_request = request
     if not request.sources and request.research_queries:
         provider = request.research_provider or settings.default_search_provider
-        if provider not in ("tavily", "firecrawl", "exa"):
+        if provider not in SUPPORTED_RESEARCH_PROVIDERS:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Unsupported research provider: {provider}",

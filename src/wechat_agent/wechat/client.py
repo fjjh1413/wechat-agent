@@ -9,11 +9,9 @@ from wechat_agent.wechat.payloads import build_draft_payload, build_publish_payl
 
 
 class AsyncHTTPClient(Protocol):
-    async def get(self, url: str, **kwargs: Any) -> httpx.Response:
-        ...
+    async def get(self, url: str, **kwargs: Any) -> httpx.Response: ...
 
-    async def post(self, url: str, **kwargs: Any) -> httpx.Response:
-        ...
+    async def post(self, url: str, **kwargs: Any) -> httpx.Response: ...
 
 
 class WeChatAPIError(RuntimeError):
@@ -47,7 +45,7 @@ class WeChatClient:
 
     async def aclose(self) -> None:
         if self._owns_client and hasattr(self._client, "aclose"):
-            await self._client.aclose()  # type: ignore[attr-defined]
+            await self._client.aclose()
 
     async def __aenter__(self) -> "WeChatClient":
         return self
@@ -143,7 +141,7 @@ class WeChatClient:
             raise WeChatAPIError("WeChat response was not a JSON object", payload={"data": data})
 
         errcode = data.get("errcode")
-        if errcode not in (None, 0):
+        if errcode is not None and str(errcode) != "0":
             message = str(data.get("errmsg") or "WeChat API returned an error")
-            raise WeChatAPIError(message, errcode=int(errcode), payload=data)
+            raise WeChatAPIError(message, errcode=int(str(errcode)), payload=data)
         return data
