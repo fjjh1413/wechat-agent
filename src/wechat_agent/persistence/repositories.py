@@ -1,0 +1,157 @@
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session, selectinload
+
+from wechat_agent.domain import SourceDocument, WeChatDraftArticle
+from wechat_agent.persistence.models import (
+    ArticleRecord,
+    JobRecord,
+    JobStatus,
+    ModelCallRecord,
+    ModelCallStatus,
+    PublicationRecord,
+    PublicationStatus,
+    SourceRecord,
+)
+
+
+class JobRepository:
+    def __init__(self, session: Session) -> None:
+        self.session = session
+
+    def create_job(
+        self,
+        *,
+        topic: str,
+        model: str | None = None,
+        search_provider: str | None = None,
+    ) -> JobRecord:
+        record = JobRecord(
+            topic=topic,
+            model=model,
+            search_provider=search_provider,
+        )
+        self.session.add(record)
+        self.session.flush()
+        return record
+
+    def get_job(self, job_id: str) -> JobRecord | None:
+        return self.session.get(JobRecord, job_id)
+
+    def set_status(
+        self,
+        job_id: str,
+        status: JobStatus,
+        *,
+        error_message: str | None = None,
+    ) -> JobRecord | None:
+        record = self.session.get(JobRecord, job_id)
+        if record is None:
+            return None
+        record.status = status
+        record.error_message = error_message
+        self.session.flush()
+        return record
+
+
+class ArticleRepository:
+    def __init__(self, session: Session) -> None:
+        self.session = session
+
+    def create_article(
+        self,
+        *,
+        article: WeChatDraftArticle,
+        sources: list[SourceDocument],
+        job_id: str | None = None,
+    ) -> ArticleRecord:
+        record = ArticleRecord(
+            job_id=job_id,
+            title=article.title,
+            content=article.content,
+            thumb_media_id=article.thumb_media_id,
+            author=article.author,
+            digest=article.digest,
+            content_source_url=str(article.content_source_url)
+            if article.content_source_url is not None
+            else None,
+            sources=[
+                SourceRecord(
+                    job_id=job_id,
+                    url=str(source.url),
+                    title=source.title,
+                    content=source.content,
+                    credibility_score=source.credibility_score,
+                    provider=source.provider,
+                )
+                for source in sources
+            ],
+        )
+        self.session.add(record)
+        self.session.flush()
+        return record
+
+    def get_article(self, article_id: str) -> ArticleRecord | None:
+        statement = (
+            select(ArticleRecord)
+            .where(ArticleRecord.id == article_id)
+            .options(selectinload(ArticleRecord.sources))
+        )
+        return self.session.scalars(statement).first()
+
+
+class PublicationRepository:
+    def __init__(self, session: Session) -> None:
+        self.session = session
+
+    def create_publication(
+        self,
+        *,
+        article_id: str,
+        status: PublicationStatus,
+        draft_media_id: str | None = None,
+        publish_id: str | None = None,
+        raw_response: dict[str, Any] | None = None,
+    ) -> PublicationRecord:
+        record = PublicationRecord(
+            article_id=article_id,
+            draft_media_id=draft_media_id,
+            publish_id=publish_id,
+            status=status,
+            raw_response=raw_response,
+        )
+        self.session.add(record)
+        self.session.flush()
+        return record
+
+
+class ModelCallRepository:
+    def __init__(self, session: Session) -> None:
+        self.session = session
+
+    def create_model_call(
+        self,
+        *,
+        model: str,
+        status: ModelCallStatus,
+        job_id: str | None = None,
+        provider: str | None = None,
+        total_tokens: int | None = None,
+        request_json: dict[str, Any] | None = None,
+        response_json: dict[str, Any] | None = None,
+        error_message: str | None = None,
+    ) -> ModelCallRecord:
+        record = ModelCallRecord(
+            job_id=job_id,
+            provider=provider,
+            model=model,
+            status=status,
+            total_tokens=total_tokens,
+            request_json=request_json,
+            response_json=response_json,
+            error_message=error_message,
+        )
+        self.session.add(record)
+        self.session.flush()
+        return record

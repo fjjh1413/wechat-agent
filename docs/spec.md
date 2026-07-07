@@ -48,6 +48,7 @@ python -m ruff format .
 docs/                         Project specs and architecture notes
 src/wechat_agent/api/          FastAPI application and routers
 src/wechat_agent/agent/        Agent workflow, model client, and draft generation boundary
+src/wechat_agent/persistence/  SQLAlchemy models, session factory, and repositories
 src/wechat_agent/research/     Search provider adapters, source scoring, and deduplication
 src/wechat_agent/wechat/       Official WeChat API client and payload builders
 src/wechat_agent/config.py     Runtime settings
@@ -71,6 +72,7 @@ async def create_draft(
 
 ## Testing Strategy
 - Unit tests for payload construction, validation, and WeChat API response handling.
+- Unit tests for persistence models and repository round trips.
 - Unit tests for structured article generation with a fake LLM client.
 - Unit tests for search provider request payloads, source scoring, and deduplication.
 - API route tests use FastAPI dependency overrides to avoid real model calls.
@@ -88,6 +90,8 @@ async def create_draft(
 
 ## Success Criteria
 - A developer can start the API locally.
+- The database schema can be created through Alembic migrations.
+- The persistence layer can store jobs, articles, sources, publication records, and model call logs.
 - The API can retrieve normalized source documents through Tavily, Firecrawl, or Exa.
 - Duplicate source URLs are collapsed before sources are sent to drafting.
 - The API can generate a structured WeChat article draft from topic, sources, and a chosen model.

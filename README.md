@@ -5,6 +5,7 @@ Agent backend for researching, drafting, reviewing, and publishing WeChat Offici
 The first implementation slice focuses on the official WeChat API path:
 - Load runtime settings from environment variables.
 - Validate article data with Pydantic.
+- Persist jobs, articles, sources, publication records, and model calls with SQLAlchemy.
 - Retrieve research sources through Tavily, Firecrawl, or Exa.
 - Generate structured WeChat article drafts with a switchable model client.
 - Build WeChat draft payloads.
@@ -26,6 +27,13 @@ Run tests:
 ```powershell
 $env:PYTHONPATH="src"
 python -m pytest
+```
+
+Run database migrations:
+
+```powershell
+python -m alembic upgrade head
+python -m alembic downgrade -1
 ```
 
 ## Safety Defaults
@@ -97,6 +105,10 @@ Invoke-RestMethod -Method Post `
 - FastAPI dependency overrides for testing: https://fastapi.tiangolo.com/advanced/testing-dependencies/
 - Pydantic settings: https://pydantic.dev/docs/validation/latest/concepts/pydantic_settings/
 - Pydantic JSON model validation: https://pydantic.dev/docs/validation/latest/concepts/models/
+- SQLAlchemy declarative mapping: https://docs.sqlalchemy.org/en/20/orm/mapping_styles.html
+- SQLAlchemy session basics: https://docs.sqlalchemy.org/en/20/orm/session_basics.html
+- Alembic autogenerate metadata pattern: https://alembic.sqlalchemy.org/en/latest/autogenerate.html
+- Alembic operation reference: https://alembic.sqlalchemy.org/en/latest/ops.html
 - LiteLLM structured outputs: https://docs.litellm.ai/docs/completion/json_mode
 - LiteLLM API key and API base configuration: https://docs.litellm.ai/docs/set_keys
 - HTTPX async client and timeouts: https://www.python-httpx.org/api/
