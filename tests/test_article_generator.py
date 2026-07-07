@@ -71,7 +71,10 @@ def test_generator_builds_wechat_article_from_structured_llm_output() -> None:
 def test_generator_rejects_invalid_llm_json() -> None:
     llm = RecordingLLMClient("not json")
     generator = ArticleDraftGenerator(llm)
-    request = ArticleDraftRequest(topic="AI tool subscription value", thumb_media_id="cover-media-id")
+    request = ArticleDraftRequest(
+        topic="AI tool subscription value",
+        thumb_media_id="cover-media-id",
+    )
 
     with pytest.raises(ArticleGenerationError, match="valid article JSON"):
         asyncio.run(generator.generate(request, model="openai/gpt-5-mini"))

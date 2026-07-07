@@ -23,7 +23,9 @@ class FakeHTTPClient:
 
 
 def test_get_access_token_sends_wechat_credentials() -> None:
-    fake_http = FakeHTTPClient([httpx.Response(200, json={"access_token": "token", "expires_in": 7200})])
+    fake_http = FakeHTTPClient(
+        [httpx.Response(200, json={"access_token": "token", "expires_in": 7200})]
+    )
     client = WeChatClient(app_id="appid", app_secret="secret", http_client=fake_http)
 
     token = asyncio.run(client.get_access_token())
@@ -61,7 +63,9 @@ def test_add_draft_posts_article_payload() -> None:
 
 
 def test_publish_draft_returns_publish_id() -> None:
-    fake_http = FakeHTTPClient([httpx.Response(200, json={"errcode": 0, "publish_id": "publish-id"})])
+    fake_http = FakeHTTPClient(
+        [httpx.Response(200, json={"errcode": 0, "publish_id": "publish-id"})]
+    )
     client = WeChatClient(app_id="appid", app_secret="secret", http_client=fake_http)
 
     publish_id = asyncio.run(client.publish_draft("token", "draft-media-id"))

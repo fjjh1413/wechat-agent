@@ -17,7 +17,13 @@ class AsyncHTTPClient(Protocol):
 
 
 class WeChatAPIError(RuntimeError):
-    def __init__(self, message: str, *, errcode: int | None = None, payload: dict[str, Any] | None = None):
+    def __init__(
+        self,
+        message: str,
+        *,
+        errcode: int | None = None,
+        payload: dict[str, Any] | None = None,
+    ) -> None:
         super().__init__(message)
         self.errcode = errcode
         self.payload = payload or {}
