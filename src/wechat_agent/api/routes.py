@@ -25,6 +25,7 @@ from wechat_agent.domain import (
     JobRunResponse,
     JobStatusUpdateRequest,
     JobStatusValue,
+    JobTaskResponse,
     Pagination,
     PublishStatus,
     ResearchRequest,
@@ -37,6 +38,7 @@ from wechat_agent.research.dependencies import get_research_service
 from wechat_agent.research.providers import ResearchProviderError
 from wechat_agent.research.service import ResearchConfigurationError, ResearchService
 from wechat_agent.wechat.client import WeChatAPIError, WeChatClient
+from wechat_agent.worker.queue import JobTaskQueue, get_job_task_queue
 
 router = APIRouter()
 
@@ -117,6 +119,36 @@ def update_job_status(
     return _job_to_response(job)
 
 
+@router.post(
+    "/jobs/{job_id}/tasks",
+    response_model=JobTaskResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+def enqueue_job_task(
+    job_id: str,
+    request: JobRunRequest,
+    session: Annotated[Session, Depends(get_db_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    queue: Annotated[JobTaskQueue, Depends(get_job_task_queue)],
+) -> JobTaskResponse:
+    job = JobRepository(session).get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found")
+    if job.status != JobStatus.CREATED:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Job {job_id} must be in created status before it can run",
+        )
+    if request.publish and settings.human_review_required and not request.human_reviewed:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="human_reviewed=true is required before publishing",
+        )
+
+    task_id = queue.enqueue_run_job(job_id, request)
+    return JobTaskResponse(task_id=task_id, job=_job_to_response(job))
+
+
 @router.post("/jobs/{job_id}/runs", response_model=JobRunResponse)
 async def run_job(
     job_id: str,
@@ -172,6 +204,8 @@ def _workflow_result_to_response(result: ArticleWorkflowResult) -> JobRunRespons
         article_id=result.article_id,
         source_count=result.source_count,
         model=result.model,
+        draft_media_id=result.draft_media_id,
+        publish_id=result.publish_id,
     )
 
 

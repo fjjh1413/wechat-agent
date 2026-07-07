@@ -182,7 +182,10 @@ class ArticleRepository:
         statement = (
             select(ArticleRecord)
             .where(ArticleRecord.id == article_id)
-            .options(selectinload(ArticleRecord.sources))
+            .options(
+                selectinload(ArticleRecord.publications),
+                selectinload(ArticleRecord.sources),
+            )
         )
         return self.session.scalars(statement).first()
 

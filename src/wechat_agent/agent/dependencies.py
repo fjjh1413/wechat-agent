@@ -9,6 +9,7 @@ from wechat_agent.config import Settings, get_settings
 from wechat_agent.persistence.dependencies import get_db_session
 from wechat_agent.research.dependencies import get_research_service
 from wechat_agent.research.service import ResearchService
+from wechat_agent.wechat.publisher import WeChatPublisher
 
 
 def get_article_generator(
@@ -25,6 +26,18 @@ def get_article_workflow_runner(
     generator: Annotated[ArticleDraftGenerator, Depends(get_article_generator)],
     research_service: Annotated[ResearchService, Depends(get_research_service)],
 ) -> ArticleWorkflowRunner:
+    app_secret = (
+        settings.wechat_app_secret.get_secret_value() if settings.wechat_app_secret else None
+    )
+    publisher = (
+        WeChatPublisher(
+            app_id=settings.wechat_app_id,
+            app_secret=app_secret,
+            base_url=settings.wechat_api_base_url,
+        )
+        if settings.wechat_app_id and app_secret
+        else None
+    )
     return ArticleWorkflowRunner(
         session=session,
         research_service=research_service,
@@ -32,4 +45,6 @@ def get_article_workflow_runner(
         default_model=settings.default_model,
         default_search_provider=settings.default_search_provider,
         default_author=settings.default_author,
+        human_review_required=settings.human_review_required,
+        publisher=publisher,
     )

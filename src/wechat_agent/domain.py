@@ -83,6 +83,8 @@ class JobRunRequest(BaseModel):
     style_notes: str | None = Field(default=None, max_length=1000)
     research_queries: list[str] = Field(default_factory=list, max_length=10)
     research_max_results: int = Field(default=5, ge=1, le=20)
+    publish: bool = False
+    human_reviewed: bool = False
 
 
 class JobRunResponse(BaseModel):
@@ -90,6 +92,14 @@ class JobRunResponse(BaseModel):
     article_id: str
     source_count: int = Field(ge=0)
     model: str
+    draft_media_id: str | None = None
+    publish_id: str | None = None
+
+
+class JobTaskResponse(BaseModel):
+    task_id: str
+    status: Literal["queued"] = "queued"
+    job: JobResponse
 
 
 class WeChatDraftArticle(BaseModel):

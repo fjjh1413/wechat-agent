@@ -36,6 +36,13 @@ python -m alembic upgrade head
 python -m alembic downgrade -1
 ```
 
+Run Redis and the Celery worker:
+
+```powershell
+docker run -d -p 6379:6379 --name wechat-agent-redis redis:7
+python -m celery -A wechat_agent.worker.celery_app:celery_app worker --loglevel=INFO
+```
+
 ## Safety Defaults
 
 Publishing is blocked unless `human_reviewed=true` when `HUMAN_REVIEW_REQUIRED=true`.
@@ -92,6 +99,24 @@ Invoke-RestMethod -Method Post `
 
 The synchronous run advances a `created` job through research and drafting, stores the generated
 article and source records, then leaves the job in `reviewing` for human approval.
+
+Queue the same workflow for background execution:
+
+```powershell
+Invoke-RestMethod -Method Post `
+  -Uri "http://127.0.0.1:8000/jobs/{job_id}/tasks" `
+  -ContentType "application/json" `
+  -Body '{
+    "thumb_media_id": "cover-media-id",
+    "research_queries": ["AI workflow latest"],
+    "research_max_results": 5
+  }'
+```
+
+The response returns a Celery `task_id` immediately with `202 Accepted`. The worker uses Redis
+for the broker and result backend by default. To publish in the background, include
+`"publish": true` and `"human_reviewed": true`; publishing remains blocked without explicit review
+when `HUMAN_REVIEW_REQUIRED=true`.
 
 ## Generate An Article Draft
 
@@ -164,6 +189,9 @@ Invoke-RestMethod -Method Post `
 - SQLAlchemy SELECT statements: https://docs.sqlalchemy.org/en/20/tutorial/data_select.html
 - Alembic autogenerate metadata pattern: https://alembic.sqlalchemy.org/en/latest/autogenerate.html
 - Alembic operation reference: https://alembic.sqlalchemy.org/en/latest/ops.html
+- Celery first steps, app and worker: https://docs.celeryq.dev/en/stable/getting-started/first-steps-with-celery.html
+- Celery configuration reference: https://docs.celeryq.dev/en/stable/userguide/configuration.html
+- Celery task retry options: https://docs.celeryq.dev/en/stable/userguide/tasks.html
 - LiteLLM structured outputs: https://docs.litellm.ai/docs/completion/json_mode
 - LiteLLM API key and API base configuration: https://docs.litellm.ai/docs/set_keys
 - HTTPX async client and timeouts: https://www.python-httpx.org/api/

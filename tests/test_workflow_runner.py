@@ -5,7 +5,11 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from wechat_agent.agent.draft_generator import ArticleGenerationError
-from wechat_agent.agent.workflow import ArticleWorkflowRunner, JobWorkflowConflictError
+from wechat_agent.agent.workflow import (
+    ArticleWorkflowRunner,
+    JobWorkflowConflictError,
+    PublicationSubmission,
+)
 from wechat_agent.domain import (
     ArticleDraftRequest,
     JobRunRequest,
@@ -14,7 +18,7 @@ from wechat_agent.domain import (
     SourceDocument,
     WeChatDraftArticle,
 )
-from wechat_agent.persistence.models import Base, JobStatus
+from wechat_agent.persistence.models import Base, JobStatus, PublicationStatus
 from wechat_agent.persistence.repositories import ArticleRepository, JobRepository
 
 
@@ -55,6 +59,18 @@ class FakeArticleGenerator:
 class FailingArticleGenerator(FakeArticleGenerator):
     async def generate(self, request: ArticleDraftRequest, *, model: str) -> WeChatDraftArticle:
         raise ArticleGenerationError("LLM unavailable")
+
+
+class FakePublisher:
+    def __init__(self) -> None:
+        self.calls: list[WeChatDraftArticle] = []
+
+    async def publish(self, article: WeChatDraftArticle) -> PublicationSubmission:
+        self.calls.append(article)
+        return PublicationSubmission(
+            draft_media_id="draft-media-id",
+            publish_id="publish-id",
+        )
 
 
 def test_workflow_runner_researches_drafts_persists_article_and_advances_job() -> None:
@@ -104,6 +120,54 @@ def test_workflow_runner_researches_drafts_persists_article_and_advances_job() -
     assert len(article.sources) == 1
     assert saved_job is not None
     assert saved_job.status == JobStatus.REVIEWING
+
+
+def test_workflow_runner_can_publish_after_explicit_human_review() -> None:
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    fake_publisher = FakePublisher()
+
+    with Session(engine) as session:
+        job = JobRepository(session).create_job(topic="AI workflow")
+        runner = ArticleWorkflowRunner(
+            session=session,
+            research_service=FakeResearchService(),
+            article_generator=FakeArticleGenerator(),
+            default_model="openai/gpt-5-mini",
+            default_search_provider="tavily",
+            human_review_required=True,
+            publisher=fake_publisher,
+        )
+
+        result = asyncio.run(
+            runner.run_job(
+                job.id,
+                JobRunRequest(
+                    thumb_media_id="cover-media-id",
+                    publish=True,
+                    human_reviewed=True,
+                ),
+            )
+        )
+        result_status = result.job.status
+        result_draft_media_id = result.draft_media_id
+        result_publish_id = result.publish_id
+        session.commit()
+
+        article = ArticleRepository(session).get_article(result.article_id)
+        assert article is not None
+        publication = article.publications[0]
+        publication_status = publication.status
+        publication_draft_media_id = publication.draft_media_id
+        publication_publish_id = publication.publish_id
+
+    assert result_status == JobStatus.PUBLISHING
+    assert result_draft_media_id == "draft-media-id"
+    assert result_publish_id == "publish-id"
+    assert publication_status == PublicationStatus.SUBMITTED
+    assert publication_draft_media_id == "draft-media-id"
+    assert publication_publish_id == "publish-id"
+    assert fake_publisher.calls[0].title == "AI workflow: generated"
 
 
 def test_workflow_runner_rejects_jobs_that_are_not_ready_to_run() -> None:

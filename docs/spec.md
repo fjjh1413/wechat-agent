@@ -16,7 +16,8 @@ The MVP optimizes for a safe publishing path:
 - HTTPX for async HTTP calls to WeChat API.
 - LangGraph planned for durable agent orchestration.
 - LiteLLM planned as the model provider gateway.
-- PostgreSQL and Redis planned for production state and async jobs.
+- PostgreSQL for production persistence.
+- Celery with Redis broker/result backend for async jobs.
 
 ## Commands
 Create environment:
@@ -76,10 +77,12 @@ async def create_draft(
 - Unit tests for job status transition rules and paginated repository listing.
 - Unit tests for structured article generation with a fake LLM client.
 - Unit tests for the synchronous article workflow runner.
+- Unit tests for Celery queue enqueueing, eager task execution, and retry behavior.
 - Unit tests for search provider request payloads, source scoring, and deduplication.
 - API route tests use FastAPI dependency overrides to avoid real model calls.
 - Integration-style API route tests cover persisted job creation, listing, lookup, and status updates.
 - Integration-style API route tests cover running a persisted job through research and drafting.
+- Integration-style API route tests cover queueing persisted jobs without running inline.
 - Browser tests only when the Playwright fallback path is implemented.
 
 ## Boundaries
@@ -98,6 +101,8 @@ async def create_draft(
 - Jobs have a validated lifecycle and invalid state jumps are rejected.
 - The API can create, list, retrieve, and advance persisted jobs.
 - The API can run a created job through the first synchronous workflow slice and leave it in review.
+- The API can enqueue a created job into Celery and return a task id.
+- The worker can execute queued jobs, retry transient failures, and submit reviewed articles to WeChat.
 - The API can retrieve normalized source documents through Tavily, Firecrawl, or Exa.
 - Duplicate source URLs are collapsed before sources are sent to drafting.
 - The API can generate a structured WeChat article draft from topic, sources, and a chosen model.
