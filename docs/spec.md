@@ -14,6 +14,8 @@ The MVP optimizes for a safe publishing path:
 - FastAPI for backend API routing.
 - Pydantic and pydantic-settings for request schemas and environment configuration.
 - HTTPX for async HTTP calls to WeChat API.
+- markdown-it-py, nh3, and BeautifulSoup for Markdown/HTML rendering, sanitization, and
+  WeChat-compatible article formatting.
 - LangGraph for durable agent workflow orchestration.
 - LiteLLM planned as the model provider gateway.
 - PostgreSQL for production persistence.
@@ -73,6 +75,8 @@ async def create_draft(
 
 ## Testing Strategy
 - Unit tests for payload construction, validation, and WeChat API response handling.
+- Unit tests for Markdown/HTML media formatting, body image upload replacement, cover thumb upload,
+  and complete draft payload generation.
 - Unit tests for persistence models and repository round trips.
 - Unit tests for job status transition rules and paginated repository listing.
 - Unit tests for structured article generation with a fake LLM client.
@@ -117,6 +121,8 @@ async def create_draft(
 - Duplicate source URLs are collapsed before sources are sent to drafting.
 - The API can generate a structured WeChat article draft from topic, sources, and a chosen model.
 - The code can create a valid WeChat draft payload from structured article data.
+- The media pipeline can convert Markdown/HTML into sanitized WeChat-compatible HTML, upload body
+  images through `uploadimg`, upload a cover as `thumb`, and return a complete article payload.
 - The WeChat client can request tokens, create drafts, submit drafts for publishing, and surface API errors.
 - Tests prove payload, source retrieval, article generation, route boundary, and API error handling behavior.
 

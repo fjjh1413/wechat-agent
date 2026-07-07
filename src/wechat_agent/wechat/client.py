@@ -1,3 +1,4 @@
+import mimetypes
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Protocol
@@ -73,7 +74,7 @@ class WeChatClient:
             response = await self._client.post(
                 self._url("/cgi-bin/media/uploadimg"),
                 params={"access_token": access_token},
-                files={"media": (image_path.name, media)},
+                files={"media": (image_path.name, media, _guess_media_type(image_path))},
             )
         data = self._parse_response(response)
         url = data.get("url")
@@ -81,12 +82,32 @@ class WeChatClient:
             raise WeChatAPIError("WeChat image upload response did not include url", payload=data)
         return str(url)
 
+    async def upload_cover_thumb(self, access_token: str, image_path: Path) -> str:
+        return await self._add_permanent_material(
+            access_token=access_token,
+            image_path=image_path,
+            media_type="thumb",
+        )
+
     async def add_permanent_image(self, access_token: str, image_path: Path) -> str:
+        return await self._add_permanent_material(
+            access_token=access_token,
+            image_path=image_path,
+            media_type="image",
+        )
+
+    async def _add_permanent_material(
+        self,
+        *,
+        access_token: str,
+        image_path: Path,
+        media_type: str,
+    ) -> str:
         with image_path.open("rb") as media:
             response = await self._client.post(
                 self._url("/cgi-bin/material/add_material"),
-                params={"access_token": access_token, "type": "image"},
-                files={"media": (image_path.name, media)},
+                params={"access_token": access_token, "type": media_type},
+                files={"media": (image_path.name, media, _guess_media_type(image_path))},
             )
         data = self._parse_response(response)
         media_id = data.get("media_id")
@@ -145,3 +166,8 @@ class WeChatClient:
             message = str(data.get("errmsg") or "WeChat API returned an error")
             raise WeChatAPIError(message, errcode=int(str(errcode)), payload=data)
         return data
+
+
+def _guess_media_type(path: Path) -> str:
+    guessed, _encoding = mimetypes.guess_type(path.name)
+    return guessed or "application/octet-stream"

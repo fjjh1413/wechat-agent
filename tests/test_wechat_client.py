@@ -1,4 +1,5 @@
 import asyncio
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -60,6 +61,43 @@ def test_add_draft_posts_article_payload() -> None:
     assert fake_http.calls[0]["url"] == "https://api.weixin.qq.com/cgi-bin/draft/add"
     assert fake_http.calls[0]["params"] == {"access_token": "token"}
     assert fake_http.calls[0]["json"]["articles"][0]["title"] == "title"
+
+
+def test_upload_cover_thumb_posts_permanent_thumb_material(tmp_path: Path) -> None:
+    cover = tmp_path / "cover.jpg"
+    cover.write_bytes(b"cover image")
+    fake_http = FakeHTTPClient(
+        [httpx.Response(200, json={"errcode": 0, "media_id": "thumb-media-id"})]
+    )
+    client = WeChatClient(app_id="appid", app_secret="secret", http_client=fake_http)
+
+    media_id = asyncio.run(client.upload_cover_thumb("token", cover))
+
+    assert media_id == "thumb-media-id"
+    assert fake_http.calls[0]["method"] == "POST"
+    assert fake_http.calls[0]["url"] == "https://api.weixin.qq.com/cgi-bin/material/add_material"
+    assert fake_http.calls[0]["params"] == {"access_token": "token", "type": "thumb"}
+    media_file = fake_http.calls[0]["files"]["media"]
+    assert media_file[0] == "cover.jpg"
+    assert media_file[2] == "image/jpeg"
+
+
+def test_upload_article_image_posts_uploadimg_with_mime_type(tmp_path: Path) -> None:
+    body_image = tmp_path / "body.png"
+    body_image.write_bytes(b"body image")
+    fake_http = FakeHTTPClient(
+        [httpx.Response(200, json={"errcode": 0, "url": "https://mmbiz.qpic.cn/body.png"})]
+    )
+    client = WeChatClient(app_id="appid", app_secret="secret", http_client=fake_http)
+
+    image_url = asyncio.run(client.upload_article_image("token", body_image))
+
+    assert image_url == "https://mmbiz.qpic.cn/body.png"
+    assert fake_http.calls[0]["url"] == "https://api.weixin.qq.com/cgi-bin/media/uploadimg"
+    assert fake_http.calls[0]["params"] == {"access_token": "token"}
+    media_file = fake_http.calls[0]["files"]["media"]
+    assert media_file[0] == "body.png"
+    assert media_file[2] == "image/png"
 
 
 def test_publish_draft_returns_publish_id() -> None:

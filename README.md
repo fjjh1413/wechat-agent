@@ -156,6 +156,38 @@ Invoke-RestMethod -Method Post `
 
 Model switching is handled by the `model` request field. If omitted, the API uses `DEFAULT_MODEL`.
 
+## Prepare Media And Formatting
+
+`WeChatArticleMediaPipeline` converts Markdown or HTML into WeChat-compatible article HTML,
+sanitizes unsupported tags and attributes, applies inline styles, uploads local body images through
+`media/uploadimg`, uploads a local cover image as a permanent `thumb` material, and returns a
+complete `WeChatDraftArticle` that can be passed to `build_draft_payload`.
+
+```python
+from pathlib import Path
+
+from wechat_agent.wechat.client import WeChatClient
+from wechat_agent.wechat.media_pipeline import ArticleMediaInput, WeChatArticleMediaPipeline
+from wechat_agent.wechat.payloads import build_draft_payload
+
+async with WeChatClient(app_id="appid", app_secret="secret") as client:
+    token = await client.get_access_token()
+    pipeline = WeChatArticleMediaPipeline(client)
+    article = await pipeline.prepare_article(
+        ArticleMediaInput(
+            title="AI workflow",
+            content="# Heading\n\n![Chart](chart.png)",
+            image_base_dir=Path("assets"),
+            cover_image_path=Path("assets/cover.jpg"),
+        ),
+        access_token=token,
+    )
+    payload = build_draft_payload([article])
+```
+
+Remote non-WeChat body image URLs are rejected by default. Download or generate images into a local
+asset directory first, then let the pipeline upload them to WeChat and replace the `<img src>`.
+
 To let the API fetch sources before drafting, pass `research_queries` and a provider:
 
 ```powershell
@@ -213,6 +245,10 @@ Invoke-RestMethod -Method Post `
 - LangGraph overview and StateGraph example: https://docs.langchain.com/oss/python/langgraph/overview
 - LangGraph persistence concepts: https://docs.langchain.com/oss/python/langgraph/persistence
 - LangGraph checkpoint reference: https://reference.langchain.com/python/langgraph/checkpoints/
+- markdown-it-py parser usage: https://markdown-it-py.readthedocs.io/en/latest/using.html
+- nh3 sanitizer options: https://nh3.readthedocs.io/en/latest/
+- HTTPX multipart file upload: https://www.python-httpx.org/quickstart/#sending-multipart-file-uploads
+- WeChat media interface reference via wechatpy: https://docs.wechatpy.org/zh-cn/stable/client/media.html
 - LiteLLM structured outputs: https://docs.litellm.ai/docs/completion/json_mode
 - LiteLLM API key and API base configuration: https://docs.litellm.ai/docs/set_keys
 - HTTPX async client and timeouts: https://www.python-httpx.org/api/
