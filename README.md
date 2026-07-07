@@ -5,6 +5,7 @@ Agent backend for researching, drafting, reviewing, and publishing WeChat Offici
 The first implementation slice focuses on the official WeChat API path:
 - Load runtime settings from environment variables.
 - Validate article data with Pydantic.
+- Generate structured WeChat article drafts with a switchable model client.
 - Build WeChat draft payloads.
 - Request `access_token`, create drafts, submit drafts for publishing, and poll publish status.
 - Expose a minimal FastAPI boundary.
@@ -31,9 +32,33 @@ python -m pytest
 Publishing is blocked unless `human_reviewed=true` when `HUMAN_REVIEW_REQUIRED=true`.
 Keep `WECHAT_APP_ID` and `WECHAT_APP_SECRET` in `.env` or a secret manager.
 
+## Generate An Article Draft
+
+`POST /articles/drafts` generates a structured `WeChatDraftArticle` from a topic, optional sources, and a selected model. Tests override the generator dependency, so no real model call is made during the test suite.
+
+```powershell
+Invoke-RestMethod -Method Post `
+  -Uri "http://127.0.0.1:8000/articles/drafts" `
+  -ContentType "application/json" `
+  -Body '{
+    "topic": "AI工具进入算账时代",
+    "thumb_media_id": "cover-media-id",
+    "model": "openai/gpt-5-mini",
+    "author": "Codex",
+    "target_audience": "普通职场人",
+    "sources": []
+  }'
+```
+
+Model switching is handled by the `model` request field. If omitted, the API uses `DEFAULT_MODEL`.
+
 ## Documentation Sources
 
 - FastAPI larger applications and APIRouter: https://fastapi.tiangolo.com/tutorial/bigger-applications/
+- FastAPI dependency overrides for testing: https://fastapi.tiangolo.com/advanced/testing-dependencies/
 - Pydantic settings: https://pydantic.dev/docs/validation/latest/concepts/pydantic_settings/
+- Pydantic JSON model validation: https://pydantic.dev/docs/validation/latest/concepts/models/
+- LiteLLM structured outputs: https://docs.litellm.ai/docs/completion/json_mode
+- LiteLLM API key and API base configuration: https://docs.litellm.ai/docs/set_keys
 - HTTPX async client and timeouts: https://www.python-httpx.org/api/
 - Playwright CDP fallback, planned later: https://playwright.dev/docs/api/class-browsertype

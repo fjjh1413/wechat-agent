@@ -2,8 +2,16 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
+from wechat_agent.agent.dependencies import get_article_generator
+from wechat_agent.agent.draft_generator import ArticleDraftGenerator, ArticleGenerationError
 from wechat_agent.config import Settings, get_settings
-from wechat_agent.domain import CreateDraftRequest, CreateDraftResponse, PublishStatus
+from wechat_agent.domain import (
+    ArticleDraftRequest,
+    ArticleDraftResponse,
+    CreateDraftRequest,
+    CreateDraftResponse,
+    PublishStatus,
+)
 from wechat_agent.wechat.client import WeChatAPIError, WeChatClient
 
 router = APIRouter()
@@ -12,6 +20,28 @@ router = APIRouter()
 @router.get("/health")
 async def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@router.post("/articles/drafts", response_model=ArticleDraftResponse)
+async def generate_article_draft(
+    request: ArticleDraftRequest,
+    settings: Annotated[Settings, Depends(get_settings)],
+    generator: Annotated[ArticleDraftGenerator, Depends(get_article_generator)],
+) -> ArticleDraftResponse:
+    model = request.model or settings.default_model
+    try:
+        article = await generator.generate(request, model=model)
+    except ArticleGenerationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(exc),
+        ) from exc
+
+    return ArticleDraftResponse(
+        article=article,
+        model=model,
+        source_count=len(request.sources),
+    )
 
 
 @router.post("/wechat/drafts", response_model=CreateDraftResponse)

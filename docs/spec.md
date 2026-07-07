@@ -47,7 +47,7 @@ python -m ruff format .
 ```text
 docs/                         Project specs and architecture notes
 src/wechat_agent/api/          FastAPI application and routers
-src/wechat_agent/agent/        Agent workflow boundary
+src/wechat_agent/agent/        Agent workflow, model client, and draft generation boundary
 src/wechat_agent/wechat/       Official WeChat API client and payload builders
 src/wechat_agent/config.py     Runtime settings
 src/wechat_agent/domain.py     Shared Pydantic schemas
@@ -70,6 +70,8 @@ async def create_draft(
 
 ## Testing Strategy
 - Unit tests for payload construction, validation, and WeChat API response handling.
+- Unit tests for structured article generation with a fake LLM client.
+- API route tests use FastAPI dependency overrides to avoid real model calls.
 - Integration tests for FastAPI routes after persistence and auth are added.
 - Browser tests only when the Playwright fallback path is implemented.
 
@@ -84,9 +86,10 @@ async def create_draft(
 
 ## Success Criteria
 - A developer can start the API locally.
+- The API can generate a structured WeChat article draft from topic, sources, and a chosen model.
 - The code can create a valid WeChat draft payload from structured article data.
 - The WeChat client can request tokens, create drafts, submit drafts for publishing, and surface API errors.
-- Tests prove payload and API error handling behavior.
+- Tests prove payload, article generation, route boundary, and API error handling behavior.
 
 ## Open Questions
 - Which Official Account type and API permissions are available?

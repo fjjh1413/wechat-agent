@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
 
@@ -10,6 +10,13 @@ class SourceDocument(BaseModel):
     title: str
     content: str
     credibility_score: float = Field(default=0.0, ge=0.0, le=1.0)
+
+
+class ChatMessage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    role: Literal["system", "user", "assistant"]
+    content: str = Field(min_length=1)
 
 
 class WeChatDraftArticle(BaseModel):
@@ -59,3 +66,21 @@ class PublishStatus(BaseModel):
     publish_id: str
     status: int | None = None
     raw: dict[str, Any]
+
+
+class ArticleDraftRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    topic: str = Field(min_length=1, max_length=160)
+    thumb_media_id: str = Field(min_length=1)
+    model: str | None = Field(default=None, min_length=1, max_length=160)
+    author: str | None = Field(default=None, max_length=64)
+    target_audience: str = Field(default="公众号读者", min_length=1, max_length=120)
+    style_notes: str | None = Field(default=None, max_length=1000)
+    sources: list[SourceDocument] = Field(default_factory=list, max_length=20)
+
+
+class ArticleDraftResponse(BaseModel):
+    article: WeChatDraftArticle
+    model: str
+    source_count: int = Field(ge=0)
