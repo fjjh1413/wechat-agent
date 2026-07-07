@@ -18,6 +18,7 @@ from wechat_agent.domain import (
 from wechat_agent.persistence.dependencies import get_db_session
 from wechat_agent.persistence.models import Base
 from wechat_agent.research.dependencies import get_research_service
+from wechat_agent.research.service import ResearchService
 
 
 class FakeResearchService:
@@ -37,6 +38,37 @@ class FakeResearchService:
             query_count=len(request.queries),
             sources=[source],
         )
+
+
+class FakeSearchProvider:
+    def __init__(self) -> None:
+        self.calls: list[ResearchRequest] = []
+
+    async def search(self, request: ResearchRequest) -> list[SourceDocument]:
+        self.calls.append(request)
+        return [
+            SourceDocument(
+                url="https://example.com/report?utm_source=social",
+                title="Weak duplicate",
+                content="short",
+                credibility_score=0.2,
+                provider="tavily",
+            ),
+            SourceDocument(
+                url="https://example.com/report",
+                title="Strong duplicate",
+                content="Detailed source content for generation",
+                credibility_score=0.91,
+                provider="tavily",
+            ),
+            SourceDocument(
+                url="https://example.com/second",
+                title="Second source",
+                content="Second source content",
+                credibility_score=0.7,
+                provider="tavily",
+            ),
+        ]
 
 
 class FakeArticleGenerator:
@@ -60,7 +92,7 @@ class FailingArticleGenerator(FakeArticleGenerator):
 
 
 def build_workflow_client(
-    fake_research: FakeResearchService,
+    fake_research: FakeResearchService | ResearchService,
     fake_generator: FakeArticleGenerator,
 ) -> TestClient:
     engine = create_engine(
@@ -85,6 +117,36 @@ def build_workflow_client(
     app.dependency_overrides[get_research_service] = lambda: fake_research
     app.dependency_overrides[get_article_generator] = lambda: fake_generator
     return TestClient(app)
+
+
+def test_create_auto_draft_job_accepts_topic_only_and_returns_draft_with_sources() -> None:
+    fake_provider = FakeSearchProvider()
+    fake_generator = FakeArticleGenerator()
+    client = build_workflow_client(
+        ResearchService({"tavily": fake_provider}),
+        fake_generator,
+    )
+
+    response = client.post("/jobs/auto-drafts", json={"topic": "AI workflow"})
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["job"]["topic"] == "AI workflow"
+    assert body["job"]["status"] == "reviewing"
+    assert body["article_id"]
+    assert body["article"]["title"] == "Generated draft"
+    assert body["article"]["thumb_media_id"] == "cover-media-id"
+    assert body["source_count"] == 2
+    assert [source["title"] for source in body["sources"]] == [
+        "Strong duplicate",
+        "Second source",
+    ]
+    assert fake_provider.calls[0].queries == ["AI workflow"]
+    assert fake_generator.calls[0][0].topic == "AI workflow"
+    assert [source.title for source in fake_generator.calls[0][0].sources] == [
+        "Strong duplicate",
+        "Second source",
+    ]
 
 
 def test_run_job_endpoint_researches_drafts_and_returns_reviewing_job() -> None:

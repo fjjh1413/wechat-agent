@@ -84,6 +84,8 @@ async def create_draft(
 - API route tests use FastAPI dependency overrides to avoid real model calls.
 - Integration-style API route tests cover persisted job creation, listing, lookup, and status updates.
 - Integration-style API route tests cover running a persisted job through research and drafting.
+- Integration-style API route tests cover creating a topic-only search-to-draft job and returning
+  the persisted draft with deduplicated sources.
 - Integration-style API route tests cover queueing persisted jobs without running inline.
 - Browser tests only when the Playwright fallback path is implemented.
 
@@ -105,6 +107,8 @@ async def create_draft(
 - The API can create, list, retrieve, and advance persisted jobs.
 - The API can run a job through the LangGraph workflow:
   `research -> draft -> quality_check -> review -> publish`.
+- The API can accept only a topic, automatically search sources, deduplicate and score them,
+  draft an article, persist the result, and return the draft with its source list.
 - Failed or interrupted workflow runs can reuse saved step checkpoints on retry when the run input
   signature matches.
 - The API can enqueue a created job into Celery and return a task id.

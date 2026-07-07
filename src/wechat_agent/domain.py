@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from datetime import datetime
 from enum import StrEnum
 from typing import Any, Literal
@@ -41,6 +43,19 @@ class JobCreateRequest(BaseModel):
     topic: str = Field(min_length=1, max_length=160)
     model: str | None = Field(default=None, min_length=1, max_length=160)
     search_provider: ResearchProviderName | None = None
+
+
+class JobAutoDraftRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    topic: str = Field(min_length=1, max_length=160)
+    model: str | None = Field(default=None, min_length=1, max_length=160)
+    search_provider: ResearchProviderName | None = None
+    thumb_media_id: str | None = Field(default=None, min_length=1)
+    author: str | None = Field(default=None, max_length=64)
+    target_audience: str = Field(default="WeChat Official Account readers", max_length=120)
+    style_notes: str | None = Field(default=None, max_length=1000)
+    research_max_results: int = Field(default=5, ge=1, le=20)
 
 
 class JobStatusUpdateRequest(BaseModel):
@@ -94,6 +109,15 @@ class JobRunResponse(BaseModel):
     model: str
     draft_media_id: str | None = None
     publish_id: str | None = None
+
+
+class JobAutoDraftResponse(BaseModel):
+    job: JobResponse
+    article_id: str
+    article: WeChatDraftArticle
+    sources: list[SourceDocument]
+    source_count: int = Field(ge=0)
+    model: str
 
 
 class JobTaskResponse(BaseModel):

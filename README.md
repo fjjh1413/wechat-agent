@@ -83,6 +83,20 @@ Invoke-RestMethod -Method Patch `
 
 Invalid status jumps return `409 Conflict`.
 
+Create a search-to-draft job from a topic only:
+
+```powershell
+Invoke-RestMethod -Method Post `
+  -Uri "http://127.0.0.1:8000/jobs/auto-drafts" `
+  -ContentType "application/json" `
+  -Body '{"topic": "AI agent workflow publishing"}'
+```
+
+The API creates a job, searches with the configured provider, deduplicates and scores sources,
+runs the LangGraph drafting workflow, persists the article and sources, and returns the draft plus
+the source list. `DEFAULT_THUMB_MEDIA_ID` supplies the cover media id for this topic-only path.
+Replace it with a real WeChat media id before using the resulting draft for official publishing.
+
 Run a job through the first workflow slice:
 
 ```powershell

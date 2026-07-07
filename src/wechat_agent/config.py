@@ -29,6 +29,7 @@ class Settings(BaseSettings):
     wechat_app_secret: SecretStr | None = None
     wechat_api_base_url: str = "https://api.weixin.qq.com"
     default_author: str | None = None
+    default_thumb_media_id: str = "cover-media-id"
     human_review_required: bool = True
 
     default_model: str = "openai/gpt-5-mini"

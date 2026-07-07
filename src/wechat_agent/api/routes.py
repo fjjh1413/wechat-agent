@@ -18,6 +18,8 @@ from wechat_agent.domain import (
     ArticleDraftResponse,
     CreateDraftRequest,
     CreateDraftResponse,
+    JobAutoDraftRequest,
+    JobAutoDraftResponse,
     JobCreateRequest,
     JobListResponse,
     JobResponse,
@@ -30,10 +32,16 @@ from wechat_agent.domain import (
     PublishStatus,
     ResearchRequest,
     ResearchResponse,
+    SourceDocument,
+    WeChatDraftArticle,
 )
 from wechat_agent.persistence.dependencies import get_db_session
-from wechat_agent.persistence.models import JobRecord, JobStatus
-from wechat_agent.persistence.repositories import InvalidJobStatusTransition, JobRepository
+from wechat_agent.persistence.models import ArticleRecord, JobRecord, JobStatus, SourceRecord
+from wechat_agent.persistence.repositories import (
+    ArticleRepository,
+    InvalidJobStatusTransition,
+    JobRepository,
+)
 from wechat_agent.research.dependencies import get_research_service
 from wechat_agent.research.providers import ResearchProviderError
 from wechat_agent.research.service import ResearchConfigurationError, ResearchService
@@ -62,6 +70,52 @@ def create_job(
         search_provider=request.search_provider,
     )
     return _job_to_response(job)
+
+
+@router.post(
+    "/jobs/auto-drafts",
+    response_model=JobAutoDraftResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_auto_draft_job(
+    request: JobAutoDraftRequest,
+    session: Annotated[Session, Depends(get_db_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    runner: Annotated[ArticleWorkflowRunner, Depends(get_article_workflow_runner)],
+) -> JobAutoDraftResponse:
+    thumb_media_id = request.thumb_media_id or settings.default_thumb_media_id
+    if not thumb_media_id:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="DEFAULT_THUMB_MEDIA_ID is not configured",
+        )
+
+    job = JobRepository(session).create_job(
+        topic=request.topic,
+        model=request.model,
+        search_provider=request.search_provider,
+    )
+    run_request = JobRunRequest(
+        thumb_media_id=thumb_media_id,
+        author=request.author,
+        target_audience=request.target_audience,
+        style_notes=request.style_notes,
+        research_queries=[request.topic],
+        research_max_results=request.research_max_results,
+    )
+    result = await _run_job_or_raise(
+        job_id=job.id,
+        request=run_request,
+        session=session,
+        runner=runner,
+    )
+    article = ArticleRepository(session).get_article(result.article_id)
+    if article is None:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Generated article was not persisted",
+        )
+    return _auto_draft_result_to_response(result, article)
 
 
 @router.get("/jobs", response_model=JobListResponse)
@@ -156,8 +210,24 @@ async def run_job(
     session: Annotated[Session, Depends(get_db_session)],
     runner: Annotated[ArticleWorkflowRunner, Depends(get_article_workflow_runner)],
 ) -> JobRunResponse:
+    result = await _run_job_or_raise(
+        job_id=job_id,
+        request=request,
+        session=session,
+        runner=runner,
+    )
+    return _workflow_result_to_response(result)
+
+
+async def _run_job_or_raise(
+    *,
+    job_id: str,
+    request: JobRunRequest,
+    session: Session,
+    runner: ArticleWorkflowRunner,
+) -> ArticleWorkflowResult:
     try:
-        result = await runner.run_job(job_id, request)
+        return await runner.run_job(job_id, request)
     except JobWorkflowNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except JobWorkflowConflictError as exc:
@@ -174,8 +244,6 @@ async def run_job(
     except (ArticleGenerationError, ResearchProviderError) as exc:
         session.commit()
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
-
-    return _workflow_result_to_response(result)
 
 
 def _to_job_status(status_value: JobStatusValue | None) -> JobStatus | None:
@@ -206,6 +274,54 @@ def _workflow_result_to_response(result: ArticleWorkflowResult) -> JobRunRespons
         model=result.model,
         draft_media_id=result.draft_media_id,
         publish_id=result.publish_id,
+    )
+
+
+def _auto_draft_result_to_response(
+    result: ArticleWorkflowResult,
+    article: ArticleRecord,
+) -> JobAutoDraftResponse:
+    sources = [_source_record_to_document(source) for source in _ranked_sources(article.sources)]
+    return JobAutoDraftResponse(
+        job=_job_to_response(result.job),
+        article_id=result.article_id,
+        article=_article_record_to_draft(article),
+        sources=sources,
+        source_count=len(sources),
+        model=result.model,
+    )
+
+
+def _article_record_to_draft(article: ArticleRecord) -> WeChatDraftArticle:
+    return WeChatDraftArticle.model_validate(
+        {
+            "title": article.title,
+            "content": article.content,
+            "thumb_media_id": article.thumb_media_id,
+            "author": article.author,
+            "digest": article.digest,
+            "content_source_url": article.content_source_url,
+        }
+    )
+
+
+def _source_record_to_document(source: SourceRecord) -> SourceDocument:
+    return SourceDocument.model_validate(
+        {
+            "url": source.url,
+            "title": source.title,
+            "content": source.content,
+            "credibility_score": source.credibility_score,
+            "provider": source.provider,
+        }
+    )
+
+
+def _ranked_sources(sources: list[SourceRecord]) -> list[SourceRecord]:
+    return sorted(
+        sources,
+        key=lambda source: (source.credibility_score, len(source.content)),
+        reverse=True,
     )
 
 
