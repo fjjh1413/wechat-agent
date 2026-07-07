@@ -11,7 +11,12 @@ from wechat_agent.domain import (
     CreateDraftRequest,
     CreateDraftResponse,
     PublishStatus,
+    ResearchRequest,
+    ResearchResponse,
 )
+from wechat_agent.research.dependencies import get_research_service
+from wechat_agent.research.providers import ResearchProviderError
+from wechat_agent.research.service import ResearchConfigurationError, ResearchService
 from wechat_agent.wechat.client import WeChatAPIError, WeChatClient
 
 router = APIRouter()
@@ -27,10 +32,29 @@ async def generate_article_draft(
     request: ArticleDraftRequest,
     settings: Annotated[Settings, Depends(get_settings)],
     generator: Annotated[ArticleDraftGenerator, Depends(get_article_generator)],
+    research_service: Annotated[ResearchService, Depends(get_research_service)],
 ) -> ArticleDraftResponse:
     model = request.model or settings.default_model
+    draft_request = request
+    if not request.sources and request.research_queries:
+        provider = request.research_provider or settings.default_search_provider
+        if provider not in ("tavily", "firecrawl", "exa"):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Unsupported research provider: {provider}",
+            )
+        research_response = await _run_research(
+            research_service,
+            ResearchRequest(
+                queries=request.research_queries,
+                provider=provider,
+                max_results=request.research_max_results,
+            ),
+        )
+        draft_request = request.model_copy(update={"sources": research_response.sources})
+
     try:
-        article = await generator.generate(request, model=model)
+        article = await generator.generate(draft_request, model=model)
     except ArticleGenerationError as exc:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
@@ -40,8 +64,34 @@ async def generate_article_draft(
     return ArticleDraftResponse(
         article=article,
         model=model,
-        source_count=len(request.sources),
+        source_count=len(draft_request.sources),
     )
+
+
+@router.post("/research/sources", response_model=ResearchResponse)
+async def research_sources(
+    request: ResearchRequest,
+    research_service: Annotated[ResearchService, Depends(get_research_service)],
+) -> ResearchResponse:
+    return await _run_research(research_service, request)
+
+
+async def _run_research(
+    research_service: ResearchService,
+    request: ResearchRequest,
+) -> ResearchResponse:
+    try:
+        return await research_service.research(request)
+    except ResearchConfigurationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc
+    except ResearchProviderError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(exc),
+        ) from exc
 
 
 @router.post("/wechat/drafts", response_model=CreateDraftResponse)

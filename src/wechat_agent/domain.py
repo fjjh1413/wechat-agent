@@ -10,6 +10,7 @@ class SourceDocument(BaseModel):
     title: str
     content: str
     credibility_score: float = Field(default=0.0, ge=0.0, le=1.0)
+    provider: str | None = Field(default=None, max_length=40)
 
 
 class ChatMessage(BaseModel):
@@ -78,9 +79,28 @@ class ArticleDraftRequest(BaseModel):
     target_audience: str = Field(default="公众号读者", min_length=1, max_length=120)
     style_notes: str | None = Field(default=None, max_length=1000)
     sources: list[SourceDocument] = Field(default_factory=list, max_length=20)
+    research_queries: list[str] = Field(default_factory=list, max_length=10)
+    research_provider: Literal["tavily", "firecrawl", "exa"] | None = None
+    research_max_results: int = Field(default=5, ge=1, le=20)
 
 
 class ArticleDraftResponse(BaseModel):
     article: WeChatDraftArticle
     model: str
     source_count: int = Field(ge=0)
+
+
+class ResearchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    queries: list[str] = Field(min_length=1, max_length=10)
+    provider: Literal["tavily", "firecrawl", "exa"] = "tavily"
+    max_results: int = Field(default=5, ge=1, le=20)
+    include_domains: list[str] = Field(default_factory=list, max_length=50)
+    exclude_domains: list[str] = Field(default_factory=list, max_length=50)
+
+
+class ResearchResponse(BaseModel):
+    provider: Literal["tavily", "firecrawl", "exa"]
+    query_count: int = Field(ge=0)
+    sources: list[SourceDocument]

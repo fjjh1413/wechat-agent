@@ -5,6 +5,7 @@ Agent backend for researching, drafting, reviewing, and publishing WeChat Offici
 The first implementation slice focuses on the official WeChat API path:
 - Load runtime settings from environment variables.
 - Validate article data with Pydantic.
+- Retrieve research sources through Tavily, Firecrawl, or Exa.
 - Generate structured WeChat article drafts with a switchable model client.
 - Build WeChat draft payloads.
 - Request `access_token`, create drafts, submit drafts for publishing, and poll publish status.
@@ -52,6 +53,44 @@ Invoke-RestMethod -Method Post `
 
 Model switching is handled by the `model` request field. If omitted, the API uses `DEFAULT_MODEL`.
 
+To let the API fetch sources before drafting, pass `research_queries` and a provider:
+
+```powershell
+Invoke-RestMethod -Method Post `
+  -Uri "http://127.0.0.1:8000/articles/drafts" `
+  -ContentType "application/json" `
+  -Body '{
+    "topic": "AI工具进入算账时代",
+    "thumb_media_id": "cover-media-id",
+    "research_queries": ["AI subscriptions ROI latest"],
+    "research_provider": "tavily",
+    "research_max_results": 5
+  }'
+```
+
+## Retrieve Sources
+
+`POST /research/sources` returns normalized, deduplicated `SourceDocument` objects. Configure at least one provider key first:
+
+```powershell
+$env:TAVILY_API_KEY="tvly-..."
+$env:FIRECRAWL_API_KEY="fc-..."
+$env:EXA_API_KEY="exa-..."
+```
+
+Example:
+
+```powershell
+Invoke-RestMethod -Method Post `
+  -Uri "http://127.0.0.1:8000/research/sources" `
+  -ContentType "application/json" `
+  -Body '{
+    "queries": ["AI agent workflow publishing"],
+    "provider": "firecrawl",
+    "max_results": 5
+  }'
+```
+
 ## Documentation Sources
 
 - FastAPI larger applications and APIRouter: https://fastapi.tiangolo.com/tutorial/bigger-applications/
@@ -61,4 +100,8 @@ Model switching is handled by the `model` request field. If omitted, the API use
 - LiteLLM structured outputs: https://docs.litellm.ai/docs/completion/json_mode
 - LiteLLM API key and API base configuration: https://docs.litellm.ai/docs/set_keys
 - HTTPX async client and timeouts: https://www.python-httpx.org/api/
+- Tavily Search endpoint and bearer auth: https://docs.tavily.com/documentation/api-reference/endpoint/search
+- Tavily API introduction: https://docs.tavily.com/documentation/api-reference/introduction
+- Firecrawl Search endpoint: https://docs.firecrawl.dev/api-reference/endpoint/search
+- Exa Search endpoint: https://exa.ai/docs/reference/search
 - Playwright CDP fallback, planned later: https://playwright.dev/docs/api/class-browsertype

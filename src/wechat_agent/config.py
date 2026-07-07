@@ -28,6 +28,14 @@ class Settings(BaseSettings):
     litellm_api_base: str | None = None
     litellm_api_key: SecretStr | None = Field(default=None)
 
+    default_search_provider: str = "tavily"
+    tavily_api_base_url: str = "https://api.tavily.com"
+    tavily_api_key: SecretStr | None = None
+    firecrawl_api_base_url: str = "https://api.firecrawl.dev"
+    firecrawl_api_key: SecretStr | None = None
+    exa_api_base_url: str = "https://api.exa.ai"
+    exa_api_key: SecretStr | None = None
+
 
 @lru_cache
 def get_settings() -> Settings:
