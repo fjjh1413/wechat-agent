@@ -1,6 +1,6 @@
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from wechat_agent.domain import SourceDocument, WeChatDraftArticle
@@ -13,7 +13,43 @@ from wechat_agent.persistence.models import (
     PublicationRecord,
     PublicationStatus,
     SourceRecord,
+    utc_now,
 )
+
+TERMINAL_JOB_STATUSES = frozenset({JobStatus.PUBLISHED, JobStatus.FAILED})
+
+ALLOWED_JOB_STATUS_TRANSITIONS: dict[JobStatus, frozenset[JobStatus]] = {
+    JobStatus.CREATED: frozenset(
+        {
+            JobStatus.RESEARCHING,
+            JobStatus.DRAFTING,
+            JobStatus.FAILED,
+        }
+    ),
+    JobStatus.RESEARCHING: frozenset({JobStatus.DRAFTING, JobStatus.FAILED}),
+    JobStatus.DRAFTING: frozenset({JobStatus.REVIEWING, JobStatus.FAILED}),
+    JobStatus.REVIEWING: frozenset({JobStatus.APPROVED, JobStatus.DRAFTING, JobStatus.FAILED}),
+    JobStatus.APPROVED: frozenset({JobStatus.PUBLISHING, JobStatus.FAILED}),
+    JobStatus.PUBLISHING: frozenset({JobStatus.PUBLISHED, JobStatus.FAILED}),
+    JobStatus.PUBLISHED: frozenset(),
+    JobStatus.FAILED: frozenset(),
+}
+
+
+class InvalidJobStatusTransition(ValueError):
+    def __init__(self, job_id: str, current: JobStatus, requested: JobStatus) -> None:
+        super().__init__(
+            f"Cannot transition job {job_id} from {current.value} to {requested.value}"
+        )
+        self.job_id = job_id
+        self.current = current
+        self.requested = requested
+
+
+def can_transition_job_status(current: JobStatus, requested: JobStatus) -> bool:
+    if current == requested:
+        return True
+    return requested in ALLOWED_JOB_STATUS_TRANSITIONS[current]
 
 
 class JobRepository:
@@ -39,6 +75,34 @@ class JobRepository:
     def get_job(self, job_id: str) -> JobRecord | None:
         return self.session.get(JobRecord, job_id)
 
+    def list_jobs(
+        self,
+        *,
+        status: JobStatus | None = None,
+        page: int = 1,
+        page_size: int = 20,
+    ) -> tuple[list[JobRecord], int]:
+        if page < 1:
+            raise ValueError("page must be greater than or equal to 1")
+        if page_size < 1:
+            raise ValueError("page_size must be greater than or equal to 1")
+
+        filters = []
+        if status is not None:
+            filters.append(JobRecord.status == status)
+
+        count_statement = select(func.count()).select_from(JobRecord).where(*filters)
+        total = self.session.scalar(count_statement) or 0
+
+        statement = (
+            select(JobRecord)
+            .where(*filters)
+            .order_by(JobRecord.created_at.desc())
+            .limit(page_size)
+            .offset((page - 1) * page_size)
+        )
+        return list(self.session.scalars(statement).all()), total
+
     def set_status(
         self,
         job_id: str,
@@ -51,6 +115,26 @@ class JobRepository:
             return None
         record.status = status
         record.error_message = error_message
+        self.session.flush()
+        return record
+
+    def transition_status(
+        self,
+        job_id: str,
+        status: JobStatus,
+        *,
+        error_message: str | None = None,
+    ) -> JobRecord | None:
+        record = self.session.get(JobRecord, job_id)
+        if record is None:
+            return None
+        if not can_transition_job_status(record.status, status):
+            raise InvalidJobStatusTransition(job_id, record.status, status)
+
+        record.status = status
+        record.error_message = error_message
+        if status in TERMINAL_JOB_STATUSES and record.completed_at is None:
+            record.completed_at = utc_now()
         self.session.flush()
         return record
 

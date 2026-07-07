@@ -11,9 +11,11 @@ from wechat_agent.persistence.models import (
 )
 from wechat_agent.persistence.repositories import (
     ArticleRepository,
+    InvalidJobStatusTransition,
     JobRepository,
     ModelCallRepository,
     PublicationRepository,
+    can_transition_job_status,
 )
 
 
@@ -116,3 +118,76 @@ def test_repositories_persist_job_publication_and_model_call() -> None:
     assert saved_job.status == JobStatus.DRAFTING
     assert publication_id
     assert model_call_id
+
+
+def test_job_status_transition_rules_allow_expected_workflow() -> None:
+    assert can_transition_job_status(JobStatus.CREATED, JobStatus.RESEARCHING)
+    assert can_transition_job_status(JobStatus.RESEARCHING, JobStatus.DRAFTING)
+    assert can_transition_job_status(JobStatus.DRAFTING, JobStatus.REVIEWING)
+    assert can_transition_job_status(JobStatus.REVIEWING, JobStatus.APPROVED)
+    assert can_transition_job_status(JobStatus.APPROVED, JobStatus.PUBLISHING)
+    assert can_transition_job_status(JobStatus.PUBLISHING, JobStatus.PUBLISHED)
+    assert can_transition_job_status(JobStatus.CREATED, JobStatus.FAILED)
+
+
+def test_job_status_transition_rules_reject_invalid_jumps() -> None:
+    assert not can_transition_job_status(JobStatus.CREATED, JobStatus.PUBLISHED)
+    assert not can_transition_job_status(JobStatus.PUBLISHED, JobStatus.FAILED)
+
+
+def test_job_repository_lists_jobs_with_status_filter_and_pagination() -> None:
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(engine)
+
+    with Session(engine) as session:
+        repository = JobRepository(session)
+        first = repository.create_job(topic="First topic")
+        second = repository.create_job(topic="Second topic")
+        repository.transition_status(second.id, JobStatus.RESEARCHING)
+        session.commit()
+
+        page, total = repository.list_jobs(
+            status=JobStatus.CREATED,
+            page=1,
+            page_size=10,
+        )
+
+    assert total == 1
+    assert [job.id for job in page] == [first.id]
+
+
+def test_job_repository_blocks_invalid_status_transition() -> None:
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(engine)
+
+    with Session(engine) as session:
+        repository = JobRepository(session)
+        job = repository.create_job(topic="AI workflow")
+
+        try:
+            repository.transition_status(job.id, JobStatus.PUBLISHED)
+        except InvalidJobStatusTransition as exc:
+            error_message = str(exc)
+        else:
+            raise AssertionError("Expected invalid transition to be rejected")
+
+    assert "created to published" in error_message
+
+
+def test_job_repository_sets_completed_at_for_terminal_status() -> None:
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(engine)
+
+    with Session(engine) as session:
+        repository = JobRepository(session)
+        job = repository.create_job(topic="AI workflow")
+        failed = repository.transition_status(
+            job.id,
+            JobStatus.FAILED,
+            error_message="No usable sources found",
+        )
+
+    assert failed is not None
+    assert failed.status == JobStatus.FAILED
+    assert failed.error_message == "No usable sources found"
+    assert failed.completed_at is not None

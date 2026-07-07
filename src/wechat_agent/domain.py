@@ -1,3 +1,5 @@
+from datetime import datetime
+from enum import StrEnum
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
@@ -18,6 +20,56 @@ class ChatMessage(BaseModel):
 
     role: Literal["system", "user", "assistant"]
     content: str = Field(min_length=1)
+
+
+class JobStatusValue(StrEnum):
+    CREATED = "created"
+    RESEARCHING = "researching"
+    DRAFTING = "drafting"
+    REVIEWING = "reviewing"
+    APPROVED = "approved"
+    PUBLISHING = "publishing"
+    PUBLISHED = "published"
+    FAILED = "failed"
+
+
+class JobCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    topic: str = Field(min_length=1, max_length=160)
+    model: str | None = Field(default=None, min_length=1, max_length=160)
+    search_provider: str | None = Field(default=None, min_length=1, max_length=40)
+
+
+class JobStatusUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    status: JobStatusValue
+    error_message: str | None = Field(default=None, max_length=4000)
+
+
+class JobResponse(BaseModel):
+    id: str
+    topic: str
+    status: JobStatusValue
+    model: str | None = None
+    search_provider: str | None = None
+    error_message: str | None = None
+    created_at: datetime
+    updated_at: datetime
+    completed_at: datetime | None = None
+
+
+class Pagination(BaseModel):
+    page: int = Field(ge=1)
+    page_size: int = Field(ge=1)
+    total_items: int = Field(ge=0)
+    total_pages: int = Field(ge=0)
+
+
+class JobListResponse(BaseModel):
+    data: list[JobResponse]
+    pagination: Pagination
 
 
 class WeChatDraftArticle(BaseModel):

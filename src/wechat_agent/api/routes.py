@@ -1,6 +1,7 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy.orm import Session
 
 from wechat_agent.agent.dependencies import get_article_generator
 from wechat_agent.agent.draft_generator import ArticleDraftGenerator, ArticleGenerationError
@@ -10,10 +11,19 @@ from wechat_agent.domain import (
     ArticleDraftResponse,
     CreateDraftRequest,
     CreateDraftResponse,
+    JobCreateRequest,
+    JobListResponse,
+    JobResponse,
+    JobStatusUpdateRequest,
+    JobStatusValue,
+    Pagination,
     PublishStatus,
     ResearchRequest,
     ResearchResponse,
 )
+from wechat_agent.persistence.dependencies import get_db_session
+from wechat_agent.persistence.models import JobRecord, JobStatus
+from wechat_agent.persistence.repositories import InvalidJobStatusTransition, JobRepository
 from wechat_agent.research.dependencies import get_research_service
 from wechat_agent.research.providers import ResearchProviderError
 from wechat_agent.research.service import ResearchConfigurationError, ResearchService
@@ -25,6 +35,94 @@ router = APIRouter()
 @router.get("/health")
 async def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@router.post("/jobs", response_model=JobResponse, status_code=status.HTTP_201_CREATED)
+def create_job(
+    request: JobCreateRequest,
+    session: Annotated[Session, Depends(get_db_session)],
+) -> JobResponse:
+    job = JobRepository(session).create_job(
+        topic=request.topic,
+        model=request.model,
+        search_provider=request.search_provider,
+    )
+    return _job_to_response(job)
+
+
+@router.get("/jobs", response_model=JobListResponse)
+def list_jobs(
+    session: Annotated[Session, Depends(get_db_session)],
+    status_filter: Annotated[JobStatusValue | None, Query(alias="status")] = None,
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> JobListResponse:
+    jobs, total_items = JobRepository(session).list_jobs(
+        status=_to_job_status(status_filter),
+        page=page,
+        page_size=page_size,
+    )
+    total_pages = (total_items + page_size - 1) // page_size if total_items else 0
+    return JobListResponse(
+        data=[_job_to_response(job) for job in jobs],
+        pagination=Pagination(
+            page=page,
+            page_size=page_size,
+            total_items=total_items,
+            total_pages=total_pages,
+        ),
+    )
+
+
+@router.get("/jobs/{job_id}", response_model=JobResponse)
+def get_job(
+    job_id: str,
+    session: Annotated[Session, Depends(get_db_session)],
+) -> JobResponse:
+    job = JobRepository(session).get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found")
+    return _job_to_response(job)
+
+
+@router.patch("/jobs/{job_id}/status", response_model=JobResponse)
+def update_job_status(
+    job_id: str,
+    request: JobStatusUpdateRequest,
+    session: Annotated[Session, Depends(get_db_session)],
+) -> JobResponse:
+    try:
+        job = JobRepository(session).transition_status(
+            job_id,
+            JobStatus(request.status.value),
+            error_message=request.error_message,
+        )
+    except InvalidJobStatusTransition as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+
+    if job is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found")
+    return _job_to_response(job)
+
+
+def _to_job_status(status_value: JobStatusValue | None) -> JobStatus | None:
+    if status_value is None:
+        return None
+    return JobStatus(status_value.value)
+
+
+def _job_to_response(job: JobRecord) -> JobResponse:
+    return JobResponse(
+        id=job.id,
+        topic=job.topic,
+        status=JobStatusValue(job.status.value),
+        model=job.model,
+        search_provider=job.search_provider,
+        error_message=job.error_message,
+        created_at=job.created_at,
+        updated_at=job.updated_at,
+        completed_at=job.completed_at,
+    )
 
 
 @router.post("/articles/drafts", response_model=ArticleDraftResponse)

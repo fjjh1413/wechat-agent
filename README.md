@@ -41,6 +41,41 @@ python -m alembic downgrade -1
 Publishing is blocked unless `human_reviewed=true` when `HUMAN_REVIEW_REQUIRED=true`.
 Keep `WECHAT_APP_ID` and `WECHAT_APP_SECRET` in `.env` or a secret manager.
 
+## Manage Jobs
+
+`POST /jobs` creates a persisted workflow job. Jobs start in `created` and move through
+`researching`, `drafting`, `reviewing`, `approved`, `publishing`, then `published`.
+Jobs can also move to `failed` from any non-terminal state.
+
+```powershell
+Invoke-RestMethod -Method Post `
+  -Uri "http://127.0.0.1:8000/jobs" `
+  -ContentType "application/json" `
+  -Body '{
+    "topic": "AI publishing workflow",
+    "model": "openai/gpt-5-mini",
+    "search_provider": "tavily"
+  }'
+```
+
+List jobs with pagination and optional status filtering:
+
+```powershell
+Invoke-RestMethod `
+  -Uri "http://127.0.0.1:8000/jobs?status=created&page=1&page_size=20"
+```
+
+Advance a job status:
+
+```powershell
+Invoke-RestMethod -Method Patch `
+  -Uri "http://127.0.0.1:8000/jobs/{job_id}/status" `
+  -ContentType "application/json" `
+  -Body '{"status": "researching"}'
+```
+
+Invalid status jumps return `409 Conflict`.
+
 ## Generate An Article Draft
 
 `POST /articles/drafts` generates a structured `WeChatDraftArticle` from a topic, optional sources, and a selected model. Tests override the generator dependency, so no real model call is made during the test suite.
@@ -102,11 +137,14 @@ Invoke-RestMethod -Method Post `
 ## Documentation Sources
 
 - FastAPI larger applications and APIRouter: https://fastapi.tiangolo.com/tutorial/bigger-applications/
+- FastAPI dependencies with yield: https://fastapi.tiangolo.com/tutorial/dependencies/dependencies-with-yield/
 - FastAPI dependency overrides for testing: https://fastapi.tiangolo.com/advanced/testing-dependencies/
+- FastAPI query parameter validations: https://fastapi.tiangolo.com/tutorial/query-params-str-validations/
 - Pydantic settings: https://pydantic.dev/docs/validation/latest/concepts/pydantic_settings/
 - Pydantic JSON model validation: https://pydantic.dev/docs/validation/latest/concepts/models/
 - SQLAlchemy declarative mapping: https://docs.sqlalchemy.org/en/20/orm/mapping_styles.html
 - SQLAlchemy session basics: https://docs.sqlalchemy.org/en/20/orm/session_basics.html
+- SQLAlchemy SELECT statements: https://docs.sqlalchemy.org/en/20/tutorial/data_select.html
 - Alembic autogenerate metadata pattern: https://alembic.sqlalchemy.org/en/latest/autogenerate.html
 - Alembic operation reference: https://alembic.sqlalchemy.org/en/latest/ops.html
 - LiteLLM structured outputs: https://docs.litellm.ai/docs/completion/json_mode

@@ -73,10 +73,11 @@ async def create_draft(
 ## Testing Strategy
 - Unit tests for payload construction, validation, and WeChat API response handling.
 - Unit tests for persistence models and repository round trips.
+- Unit tests for job status transition rules and paginated repository listing.
 - Unit tests for structured article generation with a fake LLM client.
 - Unit tests for search provider request payloads, source scoring, and deduplication.
 - API route tests use FastAPI dependency overrides to avoid real model calls.
-- Integration tests for FastAPI routes after persistence and auth are added.
+- Integration-style API route tests cover persisted job creation, listing, lookup, and status updates.
 - Browser tests only when the Playwright fallback path is implemented.
 
 ## Boundaries
@@ -92,6 +93,8 @@ async def create_draft(
 - A developer can start the API locally.
 - The database schema can be created through Alembic migrations.
 - The persistence layer can store jobs, articles, sources, publication records, and model call logs.
+- Jobs have a validated lifecycle and invalid state jumps are rejected.
+- The API can create, list, retrieve, and advance persisted jobs.
 - The API can retrieve normalized source documents through Tavily, Firecrawl, or Exa.
 - Duplicate source URLs are collapsed before sources are sent to drafting.
 - The API can generate a structured WeChat article draft from topic, sources, and a chosen model.
