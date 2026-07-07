@@ -3,8 +3,15 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
-from wechat_agent.agent.dependencies import get_article_generator
+from wechat_agent.agent.dependencies import get_article_generator, get_article_workflow_runner
 from wechat_agent.agent.draft_generator import ArticleDraftGenerator, ArticleGenerationError
+from wechat_agent.agent.workflow import (
+    ArticleWorkflowResult,
+    ArticleWorkflowRunner,
+    JobWorkflowConflictError,
+    JobWorkflowNotFoundError,
+    WorkflowConfigurationError,
+)
 from wechat_agent.config import Settings, get_settings
 from wechat_agent.domain import (
     ArticleDraftRequest,
@@ -14,6 +21,8 @@ from wechat_agent.domain import (
     JobCreateRequest,
     JobListResponse,
     JobResponse,
+    JobRunRequest,
+    JobRunResponse,
     JobStatusUpdateRequest,
     JobStatusValue,
     Pagination,
@@ -108,6 +117,35 @@ def update_job_status(
     return _job_to_response(job)
 
 
+@router.post("/jobs/{job_id}/runs", response_model=JobRunResponse)
+async def run_job(
+    job_id: str,
+    request: JobRunRequest,
+    session: Annotated[Session, Depends(get_db_session)],
+    runner: Annotated[ArticleWorkflowRunner, Depends(get_article_workflow_runner)],
+) -> JobRunResponse:
+    try:
+        result = await runner.run_job(job_id, request)
+    except JobWorkflowNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except JobWorkflowConflictError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except WorkflowConfigurationError as exc:
+        session.commit()
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except ResearchConfigurationError as exc:
+        session.commit()
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc
+    except (ArticleGenerationError, ResearchProviderError) as exc:
+        session.commit()
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+
+    return _workflow_result_to_response(result)
+
+
 def _to_job_status(status_value: JobStatusValue | None) -> JobStatus | None:
     if status_value is None:
         return None
@@ -125,6 +163,15 @@ def _job_to_response(job: JobRecord) -> JobResponse:
         created_at=job.created_at,
         updated_at=job.updated_at,
         completed_at=job.completed_at,
+    )
+
+
+def _workflow_result_to_response(result: ArticleWorkflowResult) -> JobRunResponse:
+    return JobRunResponse(
+        job=_job_to_response(result.job),
+        article_id=result.article_id,
+        source_count=result.source_count,
+        model=result.model,
     )
 
 

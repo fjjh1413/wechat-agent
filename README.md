@@ -76,6 +76,23 @@ Invoke-RestMethod -Method Patch `
 
 Invalid status jumps return `409 Conflict`.
 
+Run a job through the first workflow slice:
+
+```powershell
+Invoke-RestMethod -Method Post `
+  -Uri "http://127.0.0.1:8000/jobs/{job_id}/runs" `
+  -ContentType "application/json" `
+  -Body '{
+    "thumb_media_id": "cover-media-id",
+    "author": "Codex",
+    "research_queries": ["AI workflow latest"],
+    "research_max_results": 5
+  }'
+```
+
+The synchronous run advances a `created` job through research and drafting, stores the generated
+article and source records, then leaves the job in `reviewing` for human approval.
+
 ## Generate An Article Draft
 
 `POST /articles/drafts` generates a structured `WeChatDraftArticle` from a topic, optional sources, and a selected model. Tests override the generator dependency, so no real model call is made during the test suite.

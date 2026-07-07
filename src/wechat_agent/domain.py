@@ -4,6 +4,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
 
+ResearchProviderName = Literal["tavily", "firecrawl", "exa"]
+
 
 class SourceDocument(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -38,7 +40,7 @@ class JobCreateRequest(BaseModel):
 
     topic: str = Field(min_length=1, max_length=160)
     model: str | None = Field(default=None, min_length=1, max_length=160)
-    search_provider: str | None = Field(default=None, min_length=1, max_length=40)
+    search_provider: ResearchProviderName | None = None
 
 
 class JobStatusUpdateRequest(BaseModel):
@@ -70,6 +72,24 @@ class Pagination(BaseModel):
 class JobListResponse(BaseModel):
     data: list[JobResponse]
     pagination: Pagination
+
+
+class JobRunRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    thumb_media_id: str = Field(min_length=1)
+    author: str | None = Field(default=None, max_length=64)
+    target_audience: str = Field(default="WeChat Official Account readers", max_length=120)
+    style_notes: str | None = Field(default=None, max_length=1000)
+    research_queries: list[str] = Field(default_factory=list, max_length=10)
+    research_max_results: int = Field(default=5, ge=1, le=20)
+
+
+class JobRunResponse(BaseModel):
+    job: JobResponse
+    article_id: str
+    source_count: int = Field(ge=0)
+    model: str
 
 
 class WeChatDraftArticle(BaseModel):
@@ -132,7 +152,7 @@ class ArticleDraftRequest(BaseModel):
     style_notes: str | None = Field(default=None, max_length=1000)
     sources: list[SourceDocument] = Field(default_factory=list, max_length=20)
     research_queries: list[str] = Field(default_factory=list, max_length=10)
-    research_provider: Literal["tavily", "firecrawl", "exa"] | None = None
+    research_provider: ResearchProviderName | None = None
     research_max_results: int = Field(default=5, ge=1, le=20)
 
 
@@ -146,13 +166,13 @@ class ResearchRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     queries: list[str] = Field(min_length=1, max_length=10)
-    provider: Literal["tavily", "firecrawl", "exa"] = "tavily"
+    provider: ResearchProviderName = "tavily"
     max_results: int = Field(default=5, ge=1, le=20)
     include_domains: list[str] = Field(default_factory=list, max_length=50)
     exclude_domains: list[str] = Field(default_factory=list, max_length=50)
 
 
 class ResearchResponse(BaseModel):
-    provider: Literal["tavily", "firecrawl", "exa"]
+    provider: ResearchProviderName
     query_count: int = Field(ge=0)
     sources: list[SourceDocument]
