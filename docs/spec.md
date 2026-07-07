@@ -1,0 +1,94 @@
+# Spec: WeChat Publisher Agent
+
+## Objective
+Build an agent tool that can gather information, draft high-quality WeChat Official Account articles, prepare media assets, create WeChat drafts, and publish reviewed content through the official WeChat API.
+
+The MVP optimizes for a safe publishing path:
+- Use official WeChat API endpoints as the primary publishing mechanism.
+- Keep a human review gate before publishing.
+- Make model and search providers replaceable.
+- Keep browser automation as a later fallback, not the core path.
+
+## Tech Stack
+- Python 3.12+ application code. Current local interpreter: Python 3.14.2.
+- FastAPI for backend API routing.
+- Pydantic and pydantic-settings for request schemas and environment configuration.
+- HTTPX for async HTTP calls to WeChat API.
+- LangGraph planned for durable agent orchestration.
+- LiteLLM planned as the model provider gateway.
+- PostgreSQL and Redis planned for production state and async jobs.
+
+## Commands
+Create environment:
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -e ".[dev]"
+```
+
+Run API:
+```powershell
+python -m uvicorn wechat_agent.api.app:create_app --factory --reload
+```
+
+Run tests:
+```powershell
+$env:PYTHONPATH="src"
+python -m pytest
+```
+
+Format and lint:
+```powershell
+python -m ruff check .
+python -m ruff format .
+```
+
+## Project Structure
+```text
+docs/                         Project specs and architecture notes
+src/wechat_agent/api/          FastAPI application and routers
+src/wechat_agent/agent/        Agent workflow boundary
+src/wechat_agent/wechat/       Official WeChat API client and payload builders
+src/wechat_agent/config.py     Runtime settings
+src/wechat_agent/domain.py     Shared Pydantic schemas
+tests/                         Unit tests for core behavior
+```
+
+## Code Style
+Prefer explicit typed objects at module boundaries. Keep network clients injectable for tests.
+
+```python
+async def create_draft(
+    self,
+    access_token: str,
+    articles: Sequence[WeChatDraftArticle],
+) -> str:
+    payload = build_draft_payload(articles)
+    data = await self._post_json("/cgi-bin/draft/add", access_token, payload)
+    return str(data["media_id"])
+```
+
+## Testing Strategy
+- Unit tests for payload construction, validation, and WeChat API response handling.
+- Integration tests for FastAPI routes after persistence and auth are added.
+- Browser tests only when the Playwright fallback path is implemented.
+
+## Boundaries
+- Always: keep publishing behind explicit review unless configured otherwise.
+- Always: keep secrets in environment variables, never in source files.
+- Always: mock external WeChat calls in tests.
+- Ask first: changing the selected model provider strategy.
+- Ask first: adding browser automation that controls the logged-in Chrome account.
+- Never: bypass WeChat platform limits or attempt to defeat verification/risk controls.
+- Never: commit `.env`, credentials, cookies, or browser profiles.
+
+## Success Criteria
+- A developer can start the API locally.
+- The code can create a valid WeChat draft payload from structured article data.
+- The WeChat client can request tokens, create drafts, submit drafts for publishing, and surface API errors.
+- Tests prove payload and API error handling behavior.
+
+## Open Questions
+- Which Official Account type and API permissions are available?
+- Should production use Celery first or go straight to Temporal?
+- Which model providers should be enabled first in LiteLLM?

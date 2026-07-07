@@ -1,0 +1,61 @@
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
+
+
+class SourceDocument(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    url: HttpUrl
+    title: str
+    content: str
+    credibility_score: float = Field(default=0.0, ge=0.0, le=1.0)
+
+
+class WeChatDraftArticle(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    title: str = Field(min_length=1, max_length=128)
+    content: str = Field(min_length=1)
+    thumb_media_id: str = Field(min_length=1)
+    author: str | None = Field(default=None, max_length=64)
+    digest: str | None = Field(default=None, max_length=120)
+    content_source_url: HttpUrl | None = None
+    need_open_comment: int = Field(default=0, ge=0, le=1)
+    only_fans_can_comment: int = Field(default=0, ge=0, le=1)
+    pic_crop_235_1: str | None = None
+    pic_crop_1_1: str | None = None
+
+    @field_validator("content")
+    @classmethod
+    def content_must_fit_wechat_limit(cls, value: str) -> str:
+        if len(value.encode("utf-8")) >= 1_000_000:
+            raise ValueError("content must be smaller than 1 MB when encoded as UTF-8")
+        if len(value) > 20_000:
+            raise ValueError("content must be no more than 20,000 characters")
+        return value
+
+    def to_wechat_payload(self) -> dict[str, Any]:
+        payload = self.model_dump(mode="json", exclude_none=True)
+        if self.content_source_url is not None:
+            payload["content_source_url"] = str(self.content_source_url)
+        return payload
+
+
+class CreateDraftRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    article: WeChatDraftArticle
+    publish: bool = False
+    human_reviewed: bool = False
+
+
+class CreateDraftResponse(BaseModel):
+    draft_media_id: str
+    publish_id: str | None = None
+
+
+class PublishStatus(BaseModel):
+    publish_id: str
+    status: int | None = None
+    raw: dict[str, Any]
