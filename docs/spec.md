@@ -14,7 +14,7 @@ The MVP optimizes for a safe publishing path:
 - FastAPI for backend API routing.
 - Pydantic and pydantic-settings for request schemas and environment configuration.
 - HTTPX for async HTTP calls to WeChat API.
-- LangGraph planned for durable agent orchestration.
+- LangGraph for durable agent workflow orchestration.
 - LiteLLM planned as the model provider gateway.
 - PostgreSQL for production persistence.
 - Celery with Redis broker/result backend for async jobs.
@@ -77,6 +77,8 @@ async def create_draft(
 - Unit tests for job status transition rules and paginated repository listing.
 - Unit tests for structured article generation with a fake LLM client.
 - Unit tests for the synchronous article workflow runner.
+- Unit tests for the LangGraph workflow state graph, step checkpointing, and recovery from a
+  saved intermediate result.
 - Unit tests for Celery queue enqueueing, eager task execution, and retry behavior.
 - Unit tests for search provider request payloads, source scoring, and deduplication.
 - API route tests use FastAPI dependency overrides to avoid real model calls.
@@ -98,9 +100,13 @@ async def create_draft(
 - A developer can start the API locally.
 - The database schema can be created through Alembic migrations.
 - The persistence layer can store jobs, articles, sources, publication records, and model call logs.
+- The persistence layer can store workflow step checkpoints for recovery and auditability.
 - Jobs have a validated lifecycle and invalid state jumps are rejected.
 - The API can create, list, retrieve, and advance persisted jobs.
-- The API can run a created job through the first synchronous workflow slice and leave it in review.
+- The API can run a job through the LangGraph workflow:
+  `research -> draft -> quality_check -> review -> publish`.
+- Failed or interrupted workflow runs can reuse saved step checkpoints on retry when the run input
+  signature matches.
 - The API can enqueue a created job into Celery and return a task id.
 - The worker can execute queued jobs, retry transient failures, and submit reviewed articles to WeChat.
 - The API can retrieve normalized source documents through Tavily, Firecrawl, or Exa.

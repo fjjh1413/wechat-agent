@@ -124,10 +124,11 @@ def test_run_job_endpoint_researches_drafts_and_returns_reviewing_job() -> None:
     assert get_response.json()["status"] == "reviewing"
 
 
-def test_run_job_endpoint_rejects_non_created_job() -> None:
+def test_run_job_endpoint_rejects_published_job() -> None:
     client = build_workflow_client(FakeResearchService(), FakeArticleGenerator())
     created = client.post("/jobs", json={"topic": "AI workflow"}).json()
-    client.patch(f"/jobs/{created['id']}/status", json={"status": "drafting"})
+    for next_status in ["drafting", "reviewing", "approved", "publishing", "published"]:
+        client.patch(f"/jobs/{created['id']}/status", json={"status": next_status})
 
     response = client.post(
         f"/jobs/{created['id']}/runs",
@@ -135,7 +136,7 @@ def test_run_job_endpoint_rejects_non_created_job() -> None:
     )
 
     assert response.status_code == 409
-    assert "created" in response.json()["detail"]
+    assert "resumable" in response.json()["detail"]
 
 
 def test_run_job_endpoint_persists_failed_status_when_generation_fails() -> None:

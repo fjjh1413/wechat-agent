@@ -97,8 +97,12 @@ Invoke-RestMethod -Method Post `
   }'
 ```
 
-The synchronous run advances a `created` job through research and drafting, stores the generated
-article and source records, then leaves the job in `reviewing` for human approval.
+The workflow is a LangGraph state graph:
+`research -> draft -> quality_check -> review -> publish`. Each completed node writes a
+`workflow_checkpoints` record with its intermediate payload and run signature, so rerunning a failed
+or interrupted job with the same input can reuse completed steps instead of calling the same provider
+again. Without `publish=true`, the publish node records a skipped checkpoint and leaves the job in
+`reviewing` for human approval.
 
 Queue the same workflow for background execution:
 
@@ -192,6 +196,9 @@ Invoke-RestMethod -Method Post `
 - Celery first steps, app and worker: https://docs.celeryq.dev/en/stable/getting-started/first-steps-with-celery.html
 - Celery configuration reference: https://docs.celeryq.dev/en/stable/userguide/configuration.html
 - Celery task retry options: https://docs.celeryq.dev/en/stable/userguide/tasks.html
+- LangGraph overview and StateGraph example: https://docs.langchain.com/oss/python/langgraph/overview
+- LangGraph persistence concepts: https://docs.langchain.com/oss/python/langgraph/persistence
+- LangGraph checkpoint reference: https://reference.langchain.com/python/langgraph/checkpoints/
 - LiteLLM structured outputs: https://docs.litellm.ai/docs/completion/json_mode
 - LiteLLM API key and API base configuration: https://docs.litellm.ai/docs/set_keys
 - HTTPX async client and timeouts: https://www.python-httpx.org/api/

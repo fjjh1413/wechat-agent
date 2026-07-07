@@ -8,6 +8,7 @@ from wechat_agent.persistence.models import (
     JobStatus,
     ModelCallStatus,
     PublicationStatus,
+    WorkflowCheckpointStatus,
 )
 from wechat_agent.persistence.repositories import (
     ArticleRepository,
@@ -15,6 +16,7 @@ from wechat_agent.persistence.repositories import (
     JobRepository,
     ModelCallRepository,
     PublicationRepository,
+    WorkflowCheckpointRepository,
     can_transition_job_status,
 )
 
@@ -31,6 +33,7 @@ def test_metadata_defines_core_persistence_tables() -> None:
         "sources",
         "publications",
         "model_calls",
+        "workflow_checkpoints",
     }.issubset(table_names)
 
 
@@ -118,6 +121,44 @@ def test_repositories_persist_job_publication_and_model_call() -> None:
     assert saved_job.status == JobStatus.DRAFTING
     assert publication_id
     assert model_call_id
+
+
+def test_workflow_checkpoint_repository_upserts_step_payloads() -> None:
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(engine)
+
+    with Session(engine) as session:
+        job = JobRepository(session).create_job(topic="AI workflow")
+        checkpoints = WorkflowCheckpointRepository(session)
+
+        first = checkpoints.save_completed(
+            job_id=job.id,
+            step="research",
+            payload={"source_count": 1},
+        )
+        second = checkpoints.save_completed(
+            job_id=job.id,
+            step="research",
+            payload={"source_count": 2},
+        )
+        failed = checkpoints.save_failed(
+            job_id=job.id,
+            step="draft",
+            error_message="LLM unavailable",
+            payload={"model": "openai/gpt-5-mini"},
+        )
+        session.commit()
+
+        saved_research = checkpoints.get_checkpoint(job.id, "research")
+        saved_steps = checkpoints.list_checkpoints(job.id)
+
+    assert first.id == second.id
+    assert saved_research is not None
+    assert saved_research.status == WorkflowCheckpointStatus.COMPLETED
+    assert saved_research.payload == {"source_count": 2}
+    assert failed.status == WorkflowCheckpointStatus.FAILED
+    assert failed.error_message == "LLM unavailable"
+    assert [checkpoint.step for checkpoint in saved_steps] == ["draft", "research"]
 
 
 def test_job_status_transition_rules_allow_expected_workflow() -> None:

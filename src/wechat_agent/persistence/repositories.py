@@ -13,6 +13,8 @@ from wechat_agent.persistence.models import (
     PublicationRecord,
     PublicationStatus,
     SourceRecord,
+    WorkflowCheckpointRecord,
+    WorkflowCheckpointStatus,
     utc_now,
 )
 
@@ -116,6 +118,10 @@ class JobRepository:
         record.status = status
         record_any: Any = record
         record_any.error_message = error_message
+        if status in TERMINAL_JOB_STATUSES and record.completed_at is None:
+            record.completed_at = utc_now()
+        if status not in TERMINAL_JOB_STATUSES:
+            record_any.completed_at = None
         self.session.flush()
         return record
 
@@ -242,5 +248,83 @@ class ModelCallRepository:
             error_message=error_message,
         )
         self.session.add(record)
+        self.session.flush()
+        return record
+
+
+class WorkflowCheckpointRepository:
+    def __init__(self, session: Session) -> None:
+        self.session = session
+
+    def get_checkpoint(self, job_id: str, step: str) -> WorkflowCheckpointRecord | None:
+        statement = select(WorkflowCheckpointRecord).where(
+            WorkflowCheckpointRecord.job_id == job_id,
+            WorkflowCheckpointRecord.step == step,
+        )
+        return self.session.scalars(statement).first()
+
+    def list_checkpoints(self, job_id: str) -> list[WorkflowCheckpointRecord]:
+        statement = (
+            select(WorkflowCheckpointRecord)
+            .where(WorkflowCheckpointRecord.job_id == job_id)
+            .order_by(WorkflowCheckpointRecord.step.asc())
+        )
+        return list(self.session.scalars(statement).all())
+
+    def save_completed(
+        self,
+        *,
+        job_id: str,
+        step: str,
+        payload: dict[str, Any],
+    ) -> WorkflowCheckpointRecord:
+        return self._upsert(
+            job_id=job_id,
+            step=step,
+            status=WorkflowCheckpointStatus.COMPLETED,
+            payload=payload,
+            error_message=None,
+        )
+
+    def save_failed(
+        self,
+        *,
+        job_id: str,
+        step: str,
+        error_message: str,
+        payload: dict[str, Any] | None = None,
+    ) -> WorkflowCheckpointRecord:
+        return self._upsert(
+            job_id=job_id,
+            step=step,
+            status=WorkflowCheckpointStatus.FAILED,
+            payload=payload or {},
+            error_message=error_message,
+        )
+
+    def _upsert(
+        self,
+        *,
+        job_id: str,
+        step: str,
+        status: WorkflowCheckpointStatus,
+        payload: dict[str, Any],
+        error_message: str | None,
+    ) -> WorkflowCheckpointRecord:
+        record = self.get_checkpoint(job_id, step)
+        if record is None:
+            record = WorkflowCheckpointRecord(
+                job_id=job_id,
+                step=step,
+                status=status,
+                payload=payload,
+                error_message=error_message,
+            )
+            self.session.add(record)
+        else:
+            record.status = status
+            record.payload = payload
+            record_any: Any = record
+            record_any.error_message = error_message
         self.session.flush()
         return record

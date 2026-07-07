@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from wechat_agent.agent.draft_generator import ArticleGenerationError
 from wechat_agent.agent.workflow import (
+    ArticleQualityReport,
     ArticleWorkflowRunner,
     JobWorkflowConflictError,
     PublicationSubmission,
@@ -19,7 +20,11 @@ from wechat_agent.domain import (
     WeChatDraftArticle,
 )
 from wechat_agent.persistence.models import Base, JobStatus, PublicationStatus
-from wechat_agent.persistence.repositories import ArticleRepository, JobRepository
+from wechat_agent.persistence.repositories import (
+    ArticleRepository,
+    JobRepository,
+    WorkflowCheckpointRepository,
+)
 
 
 class FakeResearchService:
@@ -54,6 +59,21 @@ class FakeArticleGenerator:
             thumb_media_id=request.thumb_media_id,
             author=request.author,
         )
+
+
+class FakeQualityChecker:
+    def __init__(self) -> None:
+        self.calls: list[WeChatDraftArticle] = []
+
+    async def check(
+        self,
+        *,
+        article: WeChatDraftArticle,
+        sources: list[SourceDocument],
+    ) -> ArticleQualityReport:
+        del sources
+        self.calls.append(article)
+        return ArticleQualityReport(passed=True, score=0.94, issues=[])
 
 
 class FailingArticleGenerator(FakeArticleGenerator):
@@ -170,6 +190,162 @@ def test_workflow_runner_can_publish_after_explicit_human_review() -> None:
     assert fake_publisher.calls[0].title == "AI workflow: generated"
 
 
+def test_langgraph_workflow_persists_each_step_with_fake_providers() -> None:
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    fake_research = FakeResearchService()
+    fake_generator = FakeArticleGenerator()
+    fake_quality = FakeQualityChecker()
+    fake_publisher = FakePublisher()
+
+    with Session(engine) as session:
+        job = JobRepository(session).create_job(topic="AI graph workflow")
+        runner = ArticleWorkflowRunner(
+            session=session,
+            research_service=fake_research,
+            article_generator=fake_generator,
+            quality_checker=fake_quality,
+            default_model="openai/gpt-5-mini",
+            default_search_provider="tavily",
+            human_review_required=True,
+            publisher=fake_publisher,
+        )
+
+        result = asyncio.run(
+            runner.run_job(
+                job.id,
+                JobRunRequest(
+                    thumb_media_id="cover-media-id",
+                    research_queries=["AI workflow latest"],
+                    publish=True,
+                    human_reviewed=True,
+                ),
+            )
+        )
+        result_status = result.job.status
+        result_article_id = result.article_id
+        checkpoint_records = WorkflowCheckpointRepository(session).list_checkpoints(job.id)
+        checkpoints = {checkpoint.step: checkpoint.payload for checkpoint in checkpoint_records}
+        session.commit()
+
+    assert result_status == JobStatus.PUBLISHING
+    assert list(checkpoints) == ["draft", "publish", "quality_check", "research", "review"]
+    assert checkpoints["research"]["source_count"] == 1
+    assert checkpoints["draft"]["article_id"] == result_article_id
+    assert checkpoints["quality_check"]["passed"] is True
+    assert checkpoints["review"]["human_reviewed"] is True
+    assert checkpoints["publish"]["publish_id"] == "publish-id"
+    assert len(fake_research.calls) == 1
+    assert len(fake_generator.calls) == 1
+    assert len(fake_quality.calls) == 1
+    assert len(fake_publisher.calls) == 1
+
+
+def test_langgraph_workflow_recovers_from_saved_research_checkpoint() -> None:
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    fake_research = FakeResearchService()
+
+    with Session(engine) as session:
+        job = JobRepository(session).create_job(
+            topic="AI recoverable workflow",
+            search_provider="exa",
+        )
+        failing_runner = ArticleWorkflowRunner(
+            session=session,
+            research_service=fake_research,
+            article_generator=FailingArticleGenerator(),
+            default_model="openai/gpt-5-mini",
+            default_search_provider="tavily",
+        )
+
+        with pytest.raises(ArticleGenerationError):
+            asyncio.run(
+                failing_runner.run_job(
+                    job.id,
+                    JobRunRequest(
+                        thumb_media_id="cover-media-id",
+                        research_queries=["AI workflow latest"],
+                    ),
+                )
+            )
+        session.commit()
+
+        recovery_runner = ArticleWorkflowRunner(
+            session=session,
+            research_service=fake_research,
+            article_generator=FakeArticleGenerator(),
+            default_model="openai/gpt-5-mini",
+            default_search_provider="tavily",
+        )
+        result = asyncio.run(
+            recovery_runner.run_job(
+                job.id,
+                JobRunRequest(
+                    thumb_media_id="cover-media-id",
+                    research_queries=["AI workflow latest"],
+                ),
+            )
+        )
+        checkpoint_records = WorkflowCheckpointRepository(session).list_checkpoints(job.id)
+
+    checkpoints = {checkpoint.step: checkpoint.payload for checkpoint in checkpoint_records}
+    assert result.job.status == JobStatus.REVIEWING
+    assert len(fake_research.calls) == 1
+    assert fake_research.calls[0].provider == "exa"
+    assert checkpoints["research"]["source_count"] == 1
+    assert checkpoints["draft"]["article_id"] == result.article_id
+
+
+def test_langgraph_workflow_ignores_checkpoints_from_different_run_input() -> None:
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    fake_research = FakeResearchService()
+
+    with Session(engine) as session:
+        job = JobRepository(session).create_job(topic="AI recoverable workflow")
+        failing_runner = ArticleWorkflowRunner(
+            session=session,
+            research_service=fake_research,
+            article_generator=FailingArticleGenerator(),
+            default_model="openai/gpt-5-mini",
+            default_search_provider="tavily",
+        )
+
+        with pytest.raises(ArticleGenerationError):
+            asyncio.run(
+                failing_runner.run_job(
+                    job.id,
+                    JobRunRequest(
+                        thumb_media_id="cover-media-id",
+                        research_queries=["AI workflow latest"],
+                    ),
+                )
+            )
+        session.commit()
+
+        recovery_runner = ArticleWorkflowRunner(
+            session=session,
+            research_service=fake_research,
+            article_generator=FakeArticleGenerator(),
+            default_model="openai/gpt-5-mini",
+            default_search_provider="tavily",
+        )
+        asyncio.run(
+            recovery_runner.run_job(
+                job.id,
+                JobRunRequest(
+                    thumb_media_id="cover-media-id",
+                    research_queries=["AI workflow updated"],
+                ),
+            )
+        )
+
+    assert len(fake_research.calls) == 2
+    assert fake_research.calls[0].queries == ["AI workflow latest"]
+    assert fake_research.calls[1].queries == ["AI workflow updated"]
+
+
 def test_workflow_runner_rejects_jobs_that_are_not_ready_to_run() -> None:
     engine = create_engine("sqlite+pysqlite:///:memory:")
     Base.metadata.create_all(engine)
@@ -177,7 +353,7 @@ def test_workflow_runner_rejects_jobs_that_are_not_ready_to_run() -> None:
     with Session(engine) as session:
         repository = JobRepository(session)
         job = repository.create_job(topic="AI workflow")
-        repository.transition_status(job.id, JobStatus.DRAFTING)
+        repository.set_status(job.id, JobStatus.PUBLISHED)
         runner = ArticleWorkflowRunner(
             session=session,
             research_service=FakeResearchService(),
@@ -186,7 +362,7 @@ def test_workflow_runner_rejects_jobs_that_are_not_ready_to_run() -> None:
             default_search_provider="tavily",
         )
 
-        with pytest.raises(JobWorkflowConflictError, match="created"):
+        with pytest.raises(JobWorkflowConflictError, match="resumable"):
             asyncio.run(
                 runner.run_job(
                     job.id,

@@ -3,7 +3,18 @@ from enum import StrEnum
 from typing import Any
 from uuid import uuid4
 
-from sqlalchemy import JSON, DateTime, Enum, Float, ForeignKey, Integer, Numeric, String, Text
+from sqlalchemy import (
+    JSON,
+    DateTime,
+    Enum,
+    Float,
+    ForeignKey,
+    Integer,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -34,6 +45,11 @@ class PublicationStatus(StrEnum):
 
 class ModelCallStatus(StrEnum):
     SUCCEEDED = "succeeded"
+    FAILED = "failed"
+
+
+class WorkflowCheckpointStatus(StrEnum):
+    COMPLETED = "completed"
     FAILED = "failed"
 
 
@@ -82,6 +98,10 @@ class JobRecord(TimestampMixin, Base):
     articles: Mapped[list["ArticleRecord"]] = relationship(back_populates="job")
     sources: Mapped[list["SourceRecord"]] = relationship(back_populates="job")
     model_calls: Mapped[list["ModelCallRecord"]] = relationship(back_populates="job")
+    workflow_checkpoints: Mapped[list["WorkflowCheckpointRecord"]] = relationship(
+        back_populates="job",
+        cascade="all, delete-orphan",
+    )
 
 
 class ArticleRecord(TimestampMixin, Base):
@@ -169,3 +189,27 @@ class ModelCallRecord(TimestampMixin, Base):
     error_message: Mapped[str] = mapped_column(Text, nullable=True)
 
     job: Mapped["JobRecord"] = relationship(back_populates="model_calls")
+
+
+class WorkflowCheckpointRecord(TimestampMixin, Base):
+    __tablename__ = "workflow_checkpoints"
+    __table_args__ = (
+        UniqueConstraint("job_id", "step", name="uq_workflow_checkpoints_job_step"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    job_id: Mapped[str] = mapped_column(
+        ForeignKey("jobs.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    step: Mapped[str] = mapped_column(String(40), nullable=False)
+    status: Mapped[WorkflowCheckpointStatus] = mapped_column(
+        Enum(WorkflowCheckpointStatus, native_enum=False),
+        nullable=False,
+        index=True,
+    )
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    error_message: Mapped[str] = mapped_column(Text, nullable=True)
+
+    job: Mapped["JobRecord"] = relationship(back_populates="workflow_checkpoints")
