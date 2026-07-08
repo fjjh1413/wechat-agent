@@ -1,6 +1,6 @@
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy.orm import Session
 
 from wechat_agent.agent.dependencies import get_article_generator, get_article_workflow_runner
@@ -13,6 +13,8 @@ from wechat_agent.agent.workflow import (
     WorkflowConfigurationError,
     compute_article_content_hash,
 )
+from wechat_agent.api.audit import record_audit_event
+from wechat_agent.api.security import require_api_key
 from wechat_agent.config import Settings, get_settings
 from wechat_agent.domain import (
     ArticleDraftRequest,
@@ -66,20 +68,22 @@ from wechat_agent.wechat.publisher import build_wechat_publisher
 from wechat_agent.wechat.token_cache import InMemoryWeChatTokenCache
 from wechat_agent.worker.queue import JobTaskQueue, get_job_task_queue
 
-router = APIRouter()
+public_router = APIRouter()
+router = APIRouter(dependencies=[Depends(require_api_key)])
 _WECHAT_TOKEN_CACHE = InMemoryWeChatTokenCache()
 
 ResearchProviderName = Literal["tavily", "firecrawl", "exa"]
 SUPPORTED_RESEARCH_PROVIDERS: tuple[ResearchProviderName, ...] = ("tavily", "firecrawl", "exa")
 
 
-@router.get("/health")
+@public_router.get("/health")
 async def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
 @router.post("/jobs", response_model=JobResponse, status_code=status.HTTP_201_CREATED)
 def create_job(
+    http_request: Request,
     request: JobCreateRequest,
     session: Annotated[Session, Depends(get_db_session)],
 ) -> JobResponse:
@@ -87,6 +91,14 @@ def create_job(
         topic=request.topic,
         model=request.model,
         search_provider=request.search_provider,
+    )
+    record_audit_event(
+        session=session,
+        request=http_request,
+        action="job.create",
+        resource_type="job",
+        resource_id=job.id,
+        metadata_json={"topic": job.topic},
     )
     return _job_to_response(job)
 
@@ -97,6 +109,7 @@ def create_job(
     status_code=status.HTTP_201_CREATED,
 )
 async def create_auto_draft_job(
+    http_request: Request,
     request: JobAutoDraftRequest,
     session: Annotated[Session, Depends(get_db_session)],
     settings: Annotated[Settings, Depends(get_settings)],
@@ -134,6 +147,14 @@ async def create_auto_draft_job(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Generated article was not persisted",
         )
+    record_audit_event(
+        session=session,
+        request=http_request,
+        action="job.auto_draft",
+        resource_type="job",
+        resource_id=job.id,
+        metadata_json={"article_id": result.article_id, "source_count": result.source_count},
+    )
     return _auto_draft_result_to_response(result, article)
 
 
@@ -174,6 +195,7 @@ def get_job(
 
 @router.patch("/jobs/{job_id}/status", response_model=JobResponse)
 def update_job_status(
+    http_request: Request,
     job_id: str,
     request: JobStatusUpdateRequest,
     session: Annotated[Session, Depends(get_db_session)],
@@ -189,6 +211,14 @@ def update_job_status(
 
     if job is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found")
+    record_audit_event(
+        session=session,
+        request=http_request,
+        action="job.status_update",
+        resource_type="job",
+        resource_id=job.id,
+        metadata_json={"status": job.status.value},
+    )
     return _job_to_response(job)
 
 
@@ -198,6 +228,7 @@ def update_job_status(
     status_code=status.HTTP_202_ACCEPTED,
 )
 def enqueue_job_task(
+    http_request: Request,
     job_id: str,
     request: JobRunRequest,
     session: Annotated[Session, Depends(get_db_session)],
@@ -219,11 +250,20 @@ def enqueue_job_task(
         )
 
     task_id = queue.enqueue_run_job(job_id, request)
+    record_audit_event(
+        session=session,
+        request=http_request,
+        action="job.enqueue",
+        resource_type="job",
+        resource_id=job.id,
+        metadata_json={"task_id": task_id, "publish": request.publish},
+    )
     return JobTaskResponse(task_id=task_id, job=_job_to_response(job))
 
 
 @router.post("/jobs/{job_id}/runs", response_model=JobRunResponse)
 async def run_job(
+    http_request: Request,
     job_id: str,
     request: JobRunRequest,
     session: Annotated[Session, Depends(get_db_session)],
@@ -234,6 +274,18 @@ async def run_job(
         request=request,
         session=session,
         runner=runner,
+    )
+    record_audit_event(
+        session=session,
+        request=http_request,
+        action="job.run",
+        resource_type="job",
+        resource_id=result.job.id,
+        metadata_json={
+            "article_id": result.article_id,
+            "source_count": result.source_count,
+            "publish": request.publish,
+        },
     )
     return _workflow_result_to_response(result)
 
@@ -346,6 +398,7 @@ def _ranked_sources(sources: list[SourceRecord]) -> list[SourceRecord]:
 
 @router.patch("/articles/{article_id}", response_model=ArticleUpdateResponse)
 def update_article(
+    http_request: Request,
     article_id: str,
     request: ArticleUpdateRequest,
     session: Annotated[Session, Depends(get_db_session)],
@@ -376,6 +429,14 @@ def update_article(
             JobStatus.NEEDS_REVISION,
             error_message=request.comment or "Article was edited after review",
         )
+    record_audit_event(
+        session=session,
+        request=http_request,
+        action="article.edit",
+        resource_type="article",
+        resource_id=article.id,
+        metadata_json={"content_hash": content_hash},
+    )
     return ArticleUpdateResponse(
         article_id=article.id,
         article_status=ArticleStatusValue(article.status.value),
@@ -385,6 +446,7 @@ def update_article(
 
 @router.post("/articles/{article_id}/reviews", response_model=ArticleReviewResponse)
 def review_article(
+    http_request: Request,
     article_id: str,
     request: ArticleReviewRequest,
     session: Annotated[Session, Depends(get_db_session)],
@@ -429,6 +491,14 @@ def review_article(
         comment=request.comment,
         content_hash=content_hash,
     )
+    record_audit_event(
+        session=session,
+        request=http_request,
+        action=f"article.review.{action.value}",
+        resource_type="article",
+        resource_id=article.id,
+        metadata_json={"content_hash": content_hash, "reviewer": request.reviewer},
+    )
     return ArticleReviewResponse(
         article_id=article.id,
         action=ArticleReviewActionValue(action.value),
@@ -439,7 +509,9 @@ def review_article(
 
 @router.post("/articles/drafts", response_model=ArticleDraftResponse)
 async def generate_article_draft(
+    http_request: Request,
     request: ArticleDraftRequest,
+    session: Annotated[Session, Depends(get_db_session)],
     settings: Annotated[Settings, Depends(get_settings)],
     generator: Annotated[ArticleDraftGenerator, Depends(get_article_generator)],
     research_service: Annotated[ResearchService, Depends(get_research_service)],
@@ -471,19 +543,41 @@ async def generate_article_draft(
             detail=str(exc),
         ) from exc
 
-    return ArticleDraftResponse(
+    response = ArticleDraftResponse(
         article=article,
         model=model,
         source_count=len(draft_request.sources),
     )
+    record_audit_event(
+        session=session,
+        request=http_request,
+        action="article.generate_draft",
+        resource_type="article_draft",
+        metadata_json={"model": model, "source_count": response.source_count},
+    )
+    return response
 
 
 @router.post("/research/sources", response_model=ResearchResponse)
 async def research_sources(
+    http_request: Request,
     request: ResearchRequest,
+    session: Annotated[Session, Depends(get_db_session)],
     research_service: Annotated[ResearchService, Depends(get_research_service)],
 ) -> ResearchResponse:
-    return await _run_research(research_service, request)
+    response = await _run_research(research_service, request)
+    record_audit_event(
+        session=session,
+        request=http_request,
+        action="research.sources",
+        resource_type="research_request",
+        metadata_json={
+            "provider": request.provider,
+            "query_count": len(request.queries),
+            "source_count": len(response.sources),
+        },
+    )
+    return response
 
 
 async def _run_research(
@@ -506,8 +600,10 @@ async def _run_research(
 
 @router.post("/wechat/drafts", response_model=CreateDraftResponse)
 async def create_wechat_draft(
+    http_request: Request,
     request: CreateDraftRequest,
     settings: Annotated[Settings, Depends(get_settings)],
+    session: Annotated[Session, Depends(get_db_session)],
 ) -> CreateDraftResponse:
     if request.publish:
         raise HTTPException(
@@ -538,6 +634,18 @@ async def create_wechat_draft(
     except MediaPipelineError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
+    record_audit_event(
+        session=session,
+        request=http_request,
+        action="wechat.draft.create",
+        resource_type="wechat_draft",
+        resource_id=submission.draft_media_id,
+        metadata_json={
+            "method": submission.method,
+            "status": submission.status,
+            "manual_required": submission.manual_required,
+        },
+    )
     return CreateDraftResponse(
         draft_media_id=submission.draft_media_id,
         publish_id=submission.publish_id,

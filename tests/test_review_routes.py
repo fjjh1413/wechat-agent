@@ -1,14 +1,14 @@
 from collections.abc import Iterator
 
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from wechat_agent.api.app import create_app
 from wechat_agent.domain import WeChatDraftArticle
 from wechat_agent.persistence.dependencies import get_db_session
-from wechat_agent.persistence.models import ArticleStatus, Base, JobStatus
+from wechat_agent.persistence.models import ArticleStatus, AuditLogRecord, Base, JobStatus
 from wechat_agent.persistence.repositories import ArticleRepository, JobRepository
 
 
@@ -77,10 +77,12 @@ def test_review_route_approves_and_locks_article() -> None:
     with session_factory() as session:
         article = ArticleRepository(session).get_article(article_id)
         job = JobRepository(session).get_job(job_id)
+        audit_actions = [record.action for record in session.scalars(select(AuditLogRecord)).all()]
     assert article is not None
     assert article.status == ArticleStatus.LOCKED
     assert job is not None
     assert job.status == JobStatus.APPROVED
+    assert audit_actions == ["article.review.approve", "article.review.lock"]
 
 
 def test_review_route_rejects_article_to_needs_revision() -> None:

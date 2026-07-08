@@ -23,6 +23,7 @@ python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -e ".[dev]"
 Copy-Item .env.example .env
+(Get-Content .env) -replace 'API_AUTH_KEYS=""', 'API_AUTH_KEYS="dev-local-key"' | Set-Content .env
 python -m uvicorn wechat_agent.api.app:create_app --factory --reload
 ```
 
@@ -49,6 +50,12 @@ python -m celery -A wechat_agent.worker.celery_app:celery_app worker --loglevel=
 
 ## Safety Defaults
 
+API authentication is enabled by default for every route except `/health`. Configure
+`API_AUTH_KEYS` as a comma-separated list of secrets and send one of them in the `X-API-Key`
+header. Protected write operations record an audit log with the hashed key id, request metadata,
+action, resource type, and resource id. Startup rejects `API_AUTH_ENABLED=false` outside
+`local` and `test` environments.
+
 Publishing through the workflow is blocked unless the persisted article is both `approved` and
 `locked`. The legacy `human_reviewed` request flag is not treated as approval. Direct
 `POST /wechat/drafts` can create a WeChat draft, but it cannot publish.
@@ -68,8 +75,10 @@ Quality failures move the job to `needs_revision`.
 Jobs can also move to `failed` from any non-terminal state.
 
 ```powershell
+$headers = @{"X-API-Key" = "dev-local-key"}
 Invoke-RestMethod -Method Post `
   -Uri "http://127.0.0.1:8000/jobs" `
+  -Headers $headers `
   -ContentType "application/json" `
   -Body '{
     "topic": "AI publishing workflow",
@@ -82,7 +91,8 @@ List jobs with pagination and optional status filtering:
 
 ```powershell
 Invoke-RestMethod `
-  -Uri "http://127.0.0.1:8000/jobs?status=created&page=1&page_size=20"
+  -Uri "http://127.0.0.1:8000/jobs?status=created&page=1&page_size=20" `
+  -Headers $headers
 ```
 
 Advance a job status:
@@ -90,6 +100,7 @@ Advance a job status:
 ```powershell
 Invoke-RestMethod -Method Patch `
   -Uri "http://127.0.0.1:8000/jobs/{job_id}/status" `
+  -Headers $headers `
   -ContentType "application/json" `
   -Body '{"status": "researching"}'
 ```
@@ -101,6 +112,7 @@ Create a search-to-draft job from a topic only:
 ```powershell
 Invoke-RestMethod -Method Post `
   -Uri "http://127.0.0.1:8000/jobs/auto-drafts" `
+  -Headers $headers `
   -ContentType "application/json" `
   -Body '{"topic": "AI agent workflow publishing"}'
 ```
@@ -115,6 +127,7 @@ Run a job through the first workflow slice:
 ```powershell
 Invoke-RestMethod -Method Post `
   -Uri "http://127.0.0.1:8000/jobs/{job_id}/runs" `
+  -Headers $headers `
   -ContentType "application/json" `
   -Body '{
     "thumb_media_id": "cover-media-id",
@@ -137,6 +150,7 @@ Queue the same workflow for background execution:
 ```powershell
 Invoke-RestMethod -Method Post `
   -Uri "http://127.0.0.1:8000/jobs/{job_id}/tasks" `
+  -Headers $headers `
   -ContentType "application/json" `
   -Body '{
     "thumb_media_id": "cover-media-id",
@@ -156,11 +170,13 @@ Publishing requires the latest approval and lock to match the current article co
 ```powershell
 Invoke-RestMethod -Method Post `
   -Uri "http://127.0.0.1:8000/articles/{article_id}/reviews" `
+  -Headers $headers `
   -ContentType "application/json" `
   -Body '{"action":"approve","reviewer":"editor@example.com","comment":"Ready"}'
 
 Invoke-RestMethod -Method Post `
   -Uri "http://127.0.0.1:8000/articles/{article_id}/reviews" `
+  -Headers $headers `
   -ContentType "application/json" `
   -Body '{"action":"lock","reviewer":"editor@example.com"}'
 ```
@@ -170,6 +186,7 @@ Editing a reviewed article resets it to `needs_revision` and invalidates the pre
 ```powershell
 Invoke-RestMethod -Method Patch `
   -Uri "http://127.0.0.1:8000/articles/{article_id}" `
+  -Headers $headers `
   -ContentType "application/json" `
   -Body '{"content":"<p>Edited body</p>","reviewer":"writer@example.com"}'
 ```
@@ -181,6 +198,7 @@ Invoke-RestMethod -Method Patch `
 ```powershell
 Invoke-RestMethod -Method Post `
   -Uri "http://127.0.0.1:8000/articles/drafts" `
+  -Headers $headers `
   -ContentType "application/json" `
   -Body '{
     "topic": "AI工具进入算账时代",
@@ -278,6 +296,7 @@ To let the API fetch sources before drafting, pass `research_queries` and a prov
 ```powershell
 Invoke-RestMethod -Method Post `
   -Uri "http://127.0.0.1:8000/articles/drafts" `
+  -Headers $headers `
   -ContentType "application/json" `
   -Body '{
     "topic": "AI工具进入算账时代",
@@ -303,6 +322,7 @@ Example:
 ```powershell
 Invoke-RestMethod -Method Post `
   -Uri "http://127.0.0.1:8000/research/sources" `
+  -Headers $headers `
   -ContentType "application/json" `
   -Body '{
     "queries": ["AI agent workflow publishing"],

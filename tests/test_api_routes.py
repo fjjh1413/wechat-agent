@@ -33,8 +33,12 @@ def test_health_route_returns_ok() -> None:
     assert response.json() == {"status": "ok"}
 
 
-def test_create_draft_blocks_direct_publish_without_workflow_approval() -> None:
-    client = TestClient(create_app())
+def test_create_draft_blocks_direct_publish_without_workflow_approval(
+    attach_test_database,
+) -> None:
+    app = create_app()
+    attach_test_database(app)
+    client = TestClient(app)
 
     response = client.post(
         "/wechat/drafts",
@@ -57,9 +61,11 @@ def test_create_draft_blocks_direct_publish_without_workflow_approval() -> None:
 
 def test_create_draft_uses_configured_wechat_publisher(
     monkeypatch: pytest.MonkeyPatch,
+    attach_test_database,
 ) -> None:
     fake_publisher = FakeDraftPublisher()
     app = create_app()
+    attach_test_database(app)
     app.dependency_overrides[get_settings] = lambda: Settings(
         wechat_app_id="appid",
         wechat_app_secret="secret",
@@ -92,9 +98,11 @@ def test_create_draft_uses_configured_wechat_publisher(
 
 def test_create_draft_uses_configured_wechat_publisher_for_draft_only(
     monkeypatch: pytest.MonkeyPatch,
+    attach_test_database,
 ) -> None:
     fake_publisher = FakeDraftPublisher()
     app = create_app()
+    attach_test_database(app)
     app.dependency_overrides[get_settings] = lambda: Settings(
         wechat_app_id="appid",
         wechat_app_secret="secret",

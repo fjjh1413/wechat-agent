@@ -46,8 +46,9 @@ class FakeArticleGenerator:
         )
 
 
-def test_research_sources_route_returns_provider_results() -> None:
+def test_research_sources_route_returns_provider_results(attach_test_database) -> None:
     app = create_app()
+    attach_test_database(app)
     fake_research = FakeResearchService()
     app.dependency_overrides[get_research_service] = lambda: fake_research
     client = TestClient(app)
@@ -69,8 +70,11 @@ def test_research_sources_route_returns_provider_results() -> None:
     assert fake_research.calls[0].max_results == 2
 
 
-def test_article_draft_route_fetches_sources_when_research_queries_are_provided() -> None:
+def test_article_draft_route_fetches_sources_when_research_queries_are_provided(
+    attach_test_database,
+) -> None:
     app = create_app()
+    attach_test_database(app)
     fake_research = FakeResearchService()
     fake_generator = FakeArticleGenerator()
     app.dependency_overrides[get_research_service] = lambda: fake_research

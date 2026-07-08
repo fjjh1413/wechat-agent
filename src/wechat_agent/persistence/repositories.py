@@ -9,6 +9,7 @@ from wechat_agent.persistence.models import (
     ArticleRecord,
     ArticleReviewRecord,
     ArticleStatus,
+    AuditLogRecord,
     JobRecord,
     JobStatus,
     ModelCallRecord,
@@ -470,5 +471,38 @@ class WorkflowCheckpointRepository:
             record.payload = payload
             record_any: Any = record
             record_any.error_message = error_message
+        self.session.flush()
+        return record
+
+
+class AuditLogRepository:
+    def __init__(self, session: Session) -> None:
+        self.session = session
+
+    def record_event(
+        self,
+        *,
+        actor: str,
+        action: str,
+        resource_type: str,
+        outcome: str,
+        resource_id: str | None = None,
+        ip_address: str | None = None,
+        user_agent: str | None = None,
+        request_id: str | None = None,
+        metadata_json: dict[str, Any] | None = None,
+    ) -> AuditLogRecord:
+        record = AuditLogRecord(
+            actor=actor,
+            action=action,
+            resource_type=resource_type,
+            resource_id=resource_id,
+            outcome=outcome,
+            ip_address=ip_address,
+            user_agent=user_agent,
+            request_id=request_id,
+            metadata_json=metadata_json or {},
+        )
+        self.session.add(record)
         self.session.flush()
         return record

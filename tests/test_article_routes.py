@@ -20,8 +20,9 @@ class FakeArticleGenerator:
         )
 
 
-def test_article_draft_route_uses_requested_model() -> None:
+def test_article_draft_route_uses_requested_model(attach_test_database) -> None:
     app = create_app()
+    attach_test_database(app)
     fake_generator = FakeArticleGenerator()
     app.dependency_overrides[get_article_generator] = lambda: fake_generator
     client = TestClient(app)
@@ -45,8 +46,9 @@ def test_article_draft_route_uses_requested_model() -> None:
     assert fake_generator.calls[0][1] == "anthropic/claude-sonnet-4"
 
 
-def test_article_draft_route_falls_back_to_default_model() -> None:
+def test_article_draft_route_falls_back_to_default_model(attach_test_database) -> None:
     app = create_app()
+    attach_test_database(app)
     fake_generator = FakeArticleGenerator()
     app.dependency_overrides[get_article_generator] = lambda: fake_generator
     client = TestClient(app)

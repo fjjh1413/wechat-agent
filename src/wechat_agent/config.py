@@ -18,6 +18,8 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql+psycopg://wechat_agent:wechat_agent@localhost:5432/wechat_agent"
     redis_url: str = "redis://localhost:6379/0"
+    api_auth_enabled: bool = True
+    api_auth_keys: SecretStr | None = None
     celery_broker_url: str | None = None
     celery_result_backend: str | None = None
     celery_task_default_queue: str = "wechat-agent"

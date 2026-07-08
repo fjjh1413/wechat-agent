@@ -282,3 +282,18 @@ class WorkflowCheckpointRecord(TimestampMixin, Base):
     error_message: Mapped[str] = mapped_column(Text, nullable=True)
 
     job: Mapped["JobRecord"] = relationship(back_populates="workflow_checkpoints")
+
+
+class AuditLogRecord(TimestampMixin, Base):
+    __tablename__ = "audit_logs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    actor: Mapped[str] = mapped_column(String(160), nullable=False, index=True)
+    action: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
+    resource_type: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
+    resource_id: Mapped[str] = mapped_column(String(255), nullable=True, index=True)
+    outcome: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
+    ip_address: Mapped[str] = mapped_column(String(64), nullable=True)
+    user_agent: Mapped[str] = mapped_column(String(512), nullable=True)
+    request_id: Mapped[str] = mapped_column(String(80), nullable=True, index=True)
+    metadata_json: Mapped[dict[str, Any]] = mapped_column("metadata", JSON, nullable=False)
