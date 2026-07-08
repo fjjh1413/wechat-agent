@@ -11,7 +11,7 @@
 - [x] Quality report, review, lock, and publish controls.
 
 ## Phase 2: Operations
-- [ ] Structured logs, request IDs, cost reporting, and failure reports.
+- [x] Structured logs, request IDs, cost reporting, and failure reports.
 - [ ] Docker API/Worker images and one-command local stack.
 - [ ] CI checks for lint, type checking, tests, migrations, and smoke-test hooks.
 

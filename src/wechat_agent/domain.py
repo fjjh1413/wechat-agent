@@ -250,6 +250,27 @@ class PublishStatus(BaseModel):
     raw: dict[str, Any]
 
 
+class FailureReportItem(BaseModel):
+    job_id: str
+    topic: str
+    status: JobStatusValue
+    error_message: str | None = None
+    updated_at: datetime
+
+
+class ModelCostSummary(BaseModel):
+    call_count: int = Field(ge=0)
+    failed_count: int = Field(ge=0)
+    total_tokens: int = Field(ge=0)
+    cost_usd: float = Field(ge=0.0)
+
+
+class ObservabilitySummaryResponse(BaseModel):
+    jobs_by_status: dict[JobStatusValue, int]
+    recent_failures: list[FailureReportItem]
+    model_costs: ModelCostSummary
+
+
 class ArticleDraftRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 

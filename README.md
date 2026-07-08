@@ -82,6 +82,21 @@ The installed console entry point is equivalent:
 wechat-agent-smoke wechat-api --mode mock
 ```
 
+## Operations And Observability
+
+Every API response includes `X-Request-ID`. If the caller does not provide one, the API generates
+one and also stores it on audit log records. Request middleware emits structured log events with
+method, path, status code, request id, and latency.
+
+The protected endpoint `GET /observability/summary` returns job counts by status, recent failed or
+needs-revision jobs, and model call counts/tokens/cost totals:
+
+```powershell
+Invoke-RestMethod `
+  -Uri "http://127.0.0.1:8000/observability/summary" `
+  -Headers $headers
+```
+
 ## Safety Defaults
 
 API authentication is enabled by default for every route except `/health`. Configure

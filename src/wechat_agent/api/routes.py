@@ -30,6 +30,7 @@ from wechat_agent.domain import (
     ArticleUpdateResponse,
     CreateDraftRequest,
     CreateDraftResponse,
+    FailureReportItem,
     JobAutoDraftRequest,
     JobAutoDraftResponse,
     JobCreateRequest,
@@ -40,6 +41,8 @@ from wechat_agent.domain import (
     JobStatusUpdateRequest,
     JobStatusValue,
     JobTaskResponse,
+    ModelCostSummary,
+    ObservabilitySummaryResponse,
     Pagination,
     PublishStatus,
     ResearchRequest,
@@ -60,6 +63,7 @@ from wechat_agent.persistence.repositories import (
     ArticleRepository,
     InvalidJobStatusTransition,
     JobRepository,
+    ModelCallRepository,
     ReviewRepository,
 )
 from wechat_agent.research.dependencies import get_research_service
@@ -194,6 +198,35 @@ def get_job(
     if job is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found")
     return _job_to_response(job)
+
+
+@router.get("/observability/summary", response_model=ObservabilitySummaryResponse)
+def get_observability_summary(
+    session: Annotated[Session, Depends(get_db_session)],
+) -> ObservabilitySummaryResponse:
+    jobs = JobRepository(session)
+    costs = ModelCallRepository(session).summarize_costs()
+    return ObservabilitySummaryResponse(
+        jobs_by_status={
+            JobStatusValue(status.value): count for status, count in jobs.count_by_status().items()
+        },
+        recent_failures=[
+            FailureReportItem(
+                job_id=job.id,
+                topic=job.topic,
+                status=JobStatusValue(job.status.value),
+                error_message=job.error_message,
+                updated_at=job.updated_at,
+            )
+            for job in jobs.list_recent_failures(limit=10)
+        ],
+        model_costs=ModelCostSummary(
+            call_count=int(costs["call_count"]),
+            failed_count=int(costs["failed_count"]),
+            total_tokens=int(costs["total_tokens"]),
+            cost_usd=float(costs["cost_usd"]),
+        ),
+    )
 
 
 @router.patch("/jobs/{job_id}/status", response_model=JobResponse)

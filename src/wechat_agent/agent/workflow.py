@@ -24,6 +24,7 @@ from wechat_agent.persistence.models import (
     ArticleStatus,
     JobRecord,
     JobStatus,
+    ModelCallStatus,
     PublicationRecord,
     PublicationStatus,
     QualitySeverity,
@@ -34,6 +35,7 @@ from wechat_agent.persistence.repositories import (
     ArticleRepository,
     InvalidJobStatusTransition,
     JobRepository,
+    ModelCallRepository,
     PublicationRepository,
     QualityReportRepository,
     ReviewRepository,
@@ -195,6 +197,7 @@ class ArticleWorkflowRunner:
         self.jobs = JobRepository(session)
         self.articles = ArticleRepository(session)
         self.publications = PublicationRepository(session)
+        self.model_calls = ModelCallRepository(session)
         self.quality_reports = QualityReportRepository(session)
         self.reviews = ReviewRepository(session)
         self.checkpoints = WorkflowCheckpointRepository(session)
@@ -324,6 +327,17 @@ class ArticleWorkflowRunner:
                 sources=state.get("sources", []),
             )
             article = await self.article_generator.generate(draft_request, model=state["model"])
+            self.model_calls.create_model_call(
+                job_id=state["job_id"],
+                provider=_model_provider(state["model"]),
+                model=state["model"],
+                status=ModelCallStatus.SUCCEEDED,
+                request_json={
+                    "topic": draft_request.topic,
+                    "source_count": len(draft_request.sources),
+                },
+                response_json={"title": article.title},
+            )
             article_record = self.articles.create_article(
                 article=article,
                 sources=state.get("sources", []),
@@ -345,6 +359,14 @@ class ArticleWorkflowRunner:
                 "article_id": article_record.id,
             }
         except Exception as exc:
+            self.model_calls.create_model_call(
+                job_id=state["job_id"],
+                provider=_model_provider(state["model"]),
+                model=state["model"],
+                status=ModelCallStatus.FAILED,
+                request_json={"topic": state["topic"]},
+                error_message=str(exc),
+            )
             self._save_failed_checkpoint(state["job_id"], step, exc)
             raise
 
@@ -660,6 +682,12 @@ def _to_research_provider(provider: str) -> ResearchProviderName:
     if provider in SUPPORTED_RESEARCH_PROVIDERS:
         return provider
     raise WorkflowConfigurationError(f"Unsupported research provider: {provider}")
+
+
+def _model_provider(model: str) -> str | None:
+    if "/" not in model:
+        return None
+    return model.split("/", 1)[0]
 
 
 def _build_run_signature(

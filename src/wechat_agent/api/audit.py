@@ -18,6 +18,7 @@ def record_audit_event(
     metadata_json: dict[str, Any] | None = None,
 ) -> None:
     principal = principal_from_request(request)
+    request_id = getattr(request.state, "request_id", None) or request.headers.get("x-request-id")
     AuditLogRepository(session).record_event(
         actor=principal.actor,
         action=action,
@@ -26,6 +27,6 @@ def record_audit_event(
         outcome=outcome,
         ip_address=request.client.host if request.client else None,
         user_agent=request.headers.get("user-agent"),
-        request_id=request.headers.get("x-request-id"),
+        request_id=request_id,
         metadata_json=metadata_json,
     )

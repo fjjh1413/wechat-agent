@@ -118,6 +118,21 @@ class JobRepository:
         )
         return list(self.session.scalars(statement).all()), total
 
+    def count_by_status(self) -> dict[JobStatus, int]:
+        rows = self.session.execute(
+            select(JobRecord.status, func.count(JobRecord.id)).group_by(JobRecord.status)
+        )
+        return {status: count for status, count in rows}
+
+    def list_recent_failures(self, *, limit: int = 10) -> list[JobRecord]:
+        statement = (
+            select(JobRecord)
+            .where(JobRecord.status.in_([JobStatus.FAILED, JobStatus.NEEDS_REVISION]))
+            .order_by(JobRecord.updated_at.desc())
+            .limit(limit)
+        )
+        return list(self.session.scalars(statement).all())
+
     def set_status(
         self,
         job_id: str,
@@ -377,7 +392,10 @@ class ModelCallRepository:
         status: ModelCallStatus,
         job_id: str | None = None,
         provider: str | None = None,
+        prompt_tokens: int | None = None,
+        completion_tokens: int | None = None,
         total_tokens: int | None = None,
+        cost_usd: float | None = None,
         request_json: dict[str, Any] | None = None,
         response_json: dict[str, Any] | None = None,
         error_message: str | None = None,
@@ -387,7 +405,10 @@ class ModelCallRepository:
             provider=provider,
             model=model,
             status=status,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
             total_tokens=total_tokens,
+            cost_usd=cost_usd,
             request_json=request_json,
             response_json=response_json,
             error_message=error_message,
@@ -395,6 +416,33 @@ class ModelCallRepository:
         self.session.add(record)
         self.session.flush()
         return record
+
+    def summarize_costs(self) -> dict[str, float | int]:
+        call_count = self.session.scalar(select(func.count(ModelCallRecord.id))) or 0
+        failed_count = (
+            self.session.scalar(
+                select(func.count(ModelCallRecord.id)).where(
+                    ModelCallRecord.status == ModelCallStatus.FAILED
+                )
+            )
+            or 0
+        )
+        total_tokens = (
+            self.session.scalar(
+                select(func.coalesce(func.sum(ModelCallRecord.total_tokens), 0))
+            )
+            or 0
+        )
+        cost_usd = (
+            self.session.scalar(select(func.coalesce(func.sum(ModelCallRecord.cost_usd), 0)))
+            or 0
+        )
+        return {
+            "call_count": int(call_count),
+            "failed_count": int(failed_count),
+            "total_tokens": int(total_tokens),
+            "cost_usd": float(cost_usd),
+        }
 
 
 class WorkflowCheckpointRepository:

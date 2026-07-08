@@ -71,6 +71,7 @@ def test_valid_api_key_allows_write_and_records_audit_log() -> None:
     )
 
     assert response.status_code == 201
+    assert response.headers["X-Request-ID"]
     job_id = response.json()["id"]
     with session_factory() as session:
         audit_logs = list(session.scalars(select(AuditLogRecord)).all())
@@ -82,6 +83,7 @@ def test_valid_api_key_allows_write_and_records_audit_log() -> None:
     assert audit_log.resource_id == job_id
     assert audit_log.outcome == "success"
     assert audit_log.actor.startswith("api-key:")
+    assert audit_log.request_id == response.headers["X-Request-ID"]
     assert "primary-secret" not in audit_log.actor
     assert audit_log.metadata_json == {"topic": "Secure workflow"}
 

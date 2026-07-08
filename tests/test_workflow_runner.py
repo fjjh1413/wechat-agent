@@ -20,7 +20,13 @@ from wechat_agent.domain import (
     SourceDocument,
     WeChatDraftArticle,
 )
-from wechat_agent.persistence.models import ArticleStatus, Base, JobStatus, ReviewAction
+from wechat_agent.persistence.models import (
+    ArticleStatus,
+    Base,
+    JobStatus,
+    ModelCallStatus,
+    ReviewAction,
+)
 from wechat_agent.persistence.repositories import (
     ArticleRepository,
     JobRepository,
@@ -165,6 +171,7 @@ def test_workflow_runner_researches_drafts_persists_article_and_advances_job() -
 
         article = ArticleRepository(session).get_article(result.article_id)
         saved_job = JobRepository(session).get_job(job.id)
+        model_calls = list(saved_job.model_calls) if saved_job is not None else []
 
     assert result.job.status == JobStatus.REVIEWING
     assert result.source_count == 1
@@ -177,6 +184,9 @@ def test_workflow_runner_researches_drafts_persists_article_and_advances_job() -
     assert len(article.sources) == 1
     assert saved_job is not None
     assert saved_job.status == JobStatus.REVIEWING
+    assert len(model_calls) == 1
+    assert model_calls[0].status == ModelCallStatus.SUCCEEDED
+    assert model_calls[0].provider == "openai"
 
 
 def test_workflow_runner_rejects_publish_with_human_review_flag_only() -> None:

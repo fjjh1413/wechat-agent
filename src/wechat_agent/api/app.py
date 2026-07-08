@@ -3,6 +3,7 @@ import logging
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from wechat_agent.api.observability import request_observability_middleware
 from wechat_agent.api.routes import public_router, router
 from wechat_agent.config import Settings, get_settings, secret_csv_values, secret_value
 
@@ -16,6 +17,7 @@ def create_app() -> FastAPI:
     settings = get_settings()
     validate_runtime_settings(settings)
     app = FastAPI(title=settings.app_name)
+    app.middleware("http")(request_observability_middleware)
     app.add_exception_handler(Exception, unhandled_exception_handler)
     app.include_router(public_router)
     app.include_router(router)
