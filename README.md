@@ -67,6 +67,21 @@ npm run test
 npm run build
 ```
 
+Run the full local stack with Docker:
+
+```powershell
+.\scripts\start.ps1
+```
+
+The compose stack starts PostgreSQL, Redis, the FastAPI API, a Celery worker, and the frontend at
+`http://127.0.0.1:5173`. The local compose API key is `dev-local-key`.
+
+Run all local checks:
+
+```powershell
+.\scripts\check.ps1
+```
+
 Run deployment smoke checks:
 
 ```powershell

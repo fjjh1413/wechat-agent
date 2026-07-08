@@ -12,8 +12,8 @@
 
 ## Phase 2: Operations
 - [x] Structured logs, request IDs, cost reporting, and failure reports.
-- [ ] Docker API/Worker images and one-command local stack.
-- [ ] CI checks for lint, type checking, tests, migrations, and smoke-test hooks.
+- [x] Docker API/Worker images and one-command local stack.
+- [x] CI checks for lint, type checking, tests, migrations, and smoke-test hooks.
 
 ## Phase 3: Quality Upgrade
 - [ ] LLM-assisted claim extraction and source-grounded fact verification.
