@@ -1,4 +1,4 @@
-import { KeyRound, Newspaper, RefreshCcw } from 'lucide-react'
+import { KeyRound, RefreshCcw } from 'lucide-react'
 
 interface ApiKeyBarProps {
   apiKey: string
@@ -17,7 +17,7 @@ export function ApiKeyBar({
     <header className="topbar">
       <div className="brand-lockup">
         <span className="brand-mark" aria-hidden="true">
-          <Newspaper size={22} />
+          <span>A</span>
         </span>
         <div>
           <span className="eyebrow">自动化公众号 Agent</span>
@@ -31,13 +31,18 @@ export function ApiKeyBar({
             <KeyRound aria-hidden="true" size={16} />
             接口密钥
           </span>
-          <input
-            aria-label="接口密钥"
-            type="password"
-            value={apiKey}
-            onChange={(event) => onApiKeyChange(event.target.value)}
-            placeholder="输入 X-API-Key"
-          />
+          <span className="api-key-control">
+            <input
+              aria-label="接口密钥"
+              type="password"
+              value={apiKey}
+              onChange={(event) => onApiKeyChange(event.target.value)}
+              placeholder="输入 X-API-Key"
+            />
+            <button type="button" onClick={onRefresh} disabled={isRefreshing}>
+              检测
+            </button>
+          </span>
         </label>
         <button
           type="button"

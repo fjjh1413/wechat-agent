@@ -1,30 +1,34 @@
 :root {
-  --bg: #1e3a5f;
-  --surface: #f5f8fc;
-  --surface-soft: #eaf1f8;
-  --surface-muted: #d9e5f2;
-  --border: #a8bbcf;
-  --border-strong: #728aa6;
-  --text: #20344e;
-  --muted: #60748d;
-  --heading: #0c1f36;
-  --primary: #1e3a5f;
-  --primary-strong: #142b48;
-  --action: #1e3a5f;
-  --action-strong: #142b48;
-  --green: #1e3a5f;
-  --blue: #1e3a5f;
-  --amber: #b45309;
-  --red: #b91c1c;
-  --shadow: 0 10px 26px rgba(16, 24, 40, 0.07);
-  --shadow-soft: 0 1px 2px rgba(16, 24, 40, 0.08);
+  --bg: #06111f;
+  --surface: rgba(18, 39, 72, 0.76);
+  --surface-strong: rgba(20, 45, 82, 0.9);
+  --surface-soft: rgba(31, 58, 96, 0.72);
+  --surface-muted: rgba(69, 104, 150, 0.28);
+  --border: rgba(101, 150, 211, 0.34);
+  --border-strong: rgba(125, 178, 244, 0.54);
+  --text: #d9e6f8;
+  --muted: #91a6c6;
+  --heading: #f7fbff;
+  --primary: #35a2ff;
+  --primary-strong: #2b63ff;
+  --action: #2f8df5;
+  --action-strong: #2756e6;
+  --cyan: #56e5ff;
+  --violet: #8b5cf6;
+  --green: #56e5ff;
+  --blue: #72b7ff;
+  --amber: #f4b860;
+  --red: #ff6b81;
+  --shadow: 0 24px 60px rgba(0, 0, 0, 0.34);
+  --shadow-soft: 0 10px 28px rgba(0, 0, 0, 0.24);
 
+  color: var(--text);
+  background: var(--bg);
+  color-scheme: dark;
   font-family:
     "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Source Han Sans SC",
     "HarmonyOS Sans SC", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
     sans-serif;
-  color: var(--text);
-  background: var(--bg);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -37,6 +41,7 @@
 
 body {
   margin: 0;
+  min-width: 320px;
 }
 
 button,

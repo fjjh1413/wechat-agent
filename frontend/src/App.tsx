@@ -227,31 +227,42 @@ function OverviewStrip({ jobs }: { jobs: Job[] }) {
 
   return (
     <section className="overview-strip" aria-label="任务概览">
-      <div className="overview-copy">
-        <span className="eyebrow">实时流程</span>
-        <strong>从选题到发布的内容生产线</strong>
-        <span>{latestUpdate ? `最近更新 ${formatDateTime(latestUpdate)}` : '暂无任务记录'}</span>
-      </div>
-      <div className="overview-metrics">
-        <MetricCard label="全部任务" value={jobs.length} icon={<Activity aria-hidden="true" />} />
-        <MetricCard label="进行中" value={activeCount} icon={<CheckCircle2 aria-hidden="true" />} />
-        <MetricCard
-          label="需处理"
-          value={needsAttentionCount}
-          icon={<AlertTriangle aria-hidden="true" />}
-        />
-        <MetricCard label="已发布" value={publishedCount} icon={<SendHorizontal aria-hidden="true" />} />
-      </div>
+      <MetricCard
+        label="全量任务"
+        helper={latestUpdate ? `最近更新 ${formatDateTime(latestUpdate)}` : '全部任务总数'}
+        value={jobs.length}
+        icon={<Activity aria-hidden="true" />}
+      />
+      <MetricCard
+        label="进行中"
+        helper="正在执行的任务"
+        value={activeCount}
+        icon={<CheckCircle2 aria-hidden="true" />}
+      />
+      <MetricCard
+        label="需处理"
+        helper="待处理的任务"
+        value={needsAttentionCount}
+        icon={<AlertTriangle aria-hidden="true" />}
+      />
+      <MetricCard
+        label="已发布"
+        helper="已成功发布"
+        value={publishedCount}
+        icon={<SendHorizontal aria-hidden="true" />}
+      />
     </section>
   )
 }
 
 function MetricCard({
   label,
+  helper,
   value,
   icon,
 }: {
   label: string
+  helper: string
   value: number
   icon: ReactElement
 }) {
@@ -260,6 +271,7 @@ function MetricCard({
       <span className="metric-icon">{icon}</span>
       <span className="metric-value">{value}</span>
       <span className="metric-label">{label}</span>
+      <span className="metric-helper">{helper}</span>
     </div>
   )
 }

@@ -1,4 +1,4 @@
-import { Clock3, FileText } from 'lucide-react'
+import { Clock3, FileText, ShieldCheck } from 'lucide-react'
 
 import { StatusBadge } from './StatusBadge'
 import type { Job } from '../types'
@@ -18,7 +18,7 @@ export function JobList({ jobs, selectedJobId, isLoading, onSelect }: JobListPro
           <h2 id="jobs-title">任务队列</h2>
           <p>最近的检索、成稿、审核与发布状态。</p>
         </div>
-        <Clock3 aria-hidden="true" size={20} />
+        <Clock3 aria-hidden="true" size={18} />
       </div>
 
       {isLoading ? (
@@ -28,9 +28,13 @@ export function JobList({ jobs, selectedJobId, isLoading, onSelect }: JobListPro
           <span />
         </div>
       ) : jobs.length === 0 ? (
-        <div className="empty-state">
-          <FileText aria-hidden="true" size={24} />
-          <p>暂无任务</p>
+        <div className="empty-state job-empty">
+          <div className="mini-illustration" aria-hidden="true">
+            <ShieldCheck size={16} />
+            <FileText size={34} />
+          </div>
+          <strong>暂无任务</strong>
+          <p>开始创建新的选题，任务将显示在这里</p>
         </div>
       ) : (
         <div className="job-list" role="list">

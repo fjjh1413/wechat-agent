@@ -2,13 +2,19 @@ import {
   CheckCircle2,
   ExternalLink,
   FileCheck2,
+  FilePenLine,
+  FileText,
   LockKeyhole,
   Save,
+  Search,
   Send,
+  ShieldCheck,
   UploadCloud,
+  UserRound,
   XCircle,
 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
+import type { ReactElement } from 'react'
 
 import type { ArticleUpdateInput } from '../api'
 import type { ArticleDetailResponse, Job, QualityCheck, WeChatDraftArticle } from '../types'
@@ -72,16 +78,31 @@ export function ArticleWorkspace({
   if (!hasArticle) {
     return (
       <section className="workspace panel empty-workspace" aria-label="未选择稿件">
-        <FileCheck2 aria-hidden="true" size={30} />
-        <h2>选择一篇稿件</h2>
-        <p>从左侧生成草稿，或打开已有任务继续审核。</p>
-        <div className="empty-flow" aria-label="内容流程">
-          <span>选题</span>
-          <span>检索</span>
-          <span>成稿</span>
-          <span>质检</span>
-          <span>审核</span>
-          <span>发布</span>
+        <div className="workspace-kicker">
+          <span />
+          <h2>工作区</h2>
+        </div>
+        <div className="empty-workspace-body">
+          <div className="hero-illustration" aria-hidden="true">
+            <span className="orbit orbit-one" />
+            <span className="orbit orbit-two" />
+            <span className="platform-glow" />
+            <span className="document-card">
+              <FileText size={72} />
+            </span>
+            <span className="spark spark-one" />
+            <span className="spark spark-two" />
+          </div>
+          <h2>选择一篇稿件</h2>
+          <p>从左侧生成草稿，或打开已有任务继续审核。</p>
+          <div className="empty-flow" aria-label="内容流程">
+            <WorkflowStep icon={<FileCheck2 size={17} />} title="选题" subtitle="发现热点" />
+            <WorkflowStep icon={<Search size={17} />} title="检索" subtitle="收集信息" />
+            <WorkflowStep icon={<FilePenLine size={17} />} title="成稿" subtitle="生成内容" />
+            <WorkflowStep icon={<ShieldCheck size={17} />} title="质检" subtitle="质量检查" />
+            <WorkflowStep icon={<UserRound size={17} />} title="审核" subtitle="人工审核" />
+            <WorkflowStep icon={<Send size={17} />} title="发布" subtitle="发布推送" />
+          </div>
         </div>
       </section>
     )
@@ -275,6 +296,28 @@ export function ArticleWorkspace({
         </section>
       </div>
     </section>
+  )
+}
+
+function WorkflowStep({
+  icon,
+  title,
+  subtitle,
+}: {
+  icon: ReactElement
+  title: string
+  subtitle: string
+}) {
+  return (
+    <span className="workflow-step">
+      <span className="workflow-icon" aria-hidden="true">
+        {icon}
+      </span>
+      <span>
+        <strong>{title}</strong>
+        <small>{subtitle}</small>
+      </span>
+    </span>
   )
 }
 

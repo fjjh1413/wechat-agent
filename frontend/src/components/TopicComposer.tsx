@@ -1,4 +1,4 @@
-import { FilePlus2, Search } from 'lucide-react'
+import { ChevronUp, FilePlus2, Sparkles } from 'lucide-react'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 
@@ -41,10 +41,13 @@ export function TopicComposer({ isSubmitting, onSubmit }: TopicComposerProps) {
     <section className="panel composer-panel" aria-labelledby="composer-title">
       <div className="panel-heading">
         <div>
-          <h2 id="composer-title">新建选题</h2>
+          <h2 id="composer-title">
+            <Sparkles aria-hidden="true" size={18} />
+            新建选题
+          </h2>
           <p>输入主题后自动检索、去重、评分并生成草稿。</p>
         </div>
-        <Search aria-hidden="true" size={20} />
+        <ChevronUp aria-hidden="true" size={18} />
       </div>
 
       <form className="composer-form" onSubmit={handleSubmit}>
@@ -120,7 +123,7 @@ export function TopicComposer({ isSubmitting, onSubmit }: TopicComposerProps) {
         </label>
 
         <button type="submit" className="primary-button" disabled={isSubmitting}>
-          <FilePlus2 aria-hidden="true" size={18} />
+          <FilePlus2 aria-hidden="true" size={17} />
           {isSubmitting ? '生成中' : '生成草稿'}
         </button>
       </form>
