@@ -36,6 +36,7 @@ from wechat_agent.persistence.repositories import (
 from wechat_agent.research.providers import ResearchProviderError
 from wechat_agent.research.service import ResearchConfigurationError
 from wechat_agent.wechat.client import WeChatAPIError
+from wechat_agent.wechat.media_pipeline import MediaPipelineError
 
 
 class WorkflowStep(StrEnum):
@@ -264,6 +265,7 @@ class ArticleWorkflowRunner:
             ResearchProviderError,
             WorkflowConfigurationError,
             WorkflowQualityError,
+            MediaPipelineError,
             WeChatAPIError,
         ) as exc:
             self._mark_failed(job.id, str(exc))

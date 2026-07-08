@@ -9,6 +9,7 @@ The first implementation slice focuses on the official WeChat API path:
 - Retrieve research sources through Tavily, Firecrawl, or Exa.
 - Generate structured WeChat article drafts with a switchable model client.
 - Build WeChat draft payloads.
+- Prepare article HTML, body images, and cover thumbs before WeChat draft submission.
 - Request `access_token`, create drafts, submit drafts for publishing, and poll publish status.
 - Expose a minimal FastAPI boundary.
 
@@ -162,6 +163,17 @@ Model switching is handled by the `model` request field. If omitted, the API use
 sanitizes unsupported tags and attributes, applies inline styles, uploads local body images through
 `media/uploadimg`, uploads a local cover image as a permanent `thumb` material, and returns a
 complete `WeChatDraftArticle` that can be passed to `build_draft_payload`.
+
+The real `WeChatPublisher` now runs this pipeline automatically before `draft/add`. Configure the
+publish-time media behavior through environment variables:
+
+```powershell
+WECHAT_ARTICLE_CONTENT_FORMAT="html"      # html or markdown
+WECHAT_ARTICLE_IMAGE_BASE_DIR="assets"    # base directory for relative body image paths
+WECHAT_COVER_IMAGE_PATH="assets/cover.jpg" # optional; uploads and binds thumb_media_id
+```
+
+If `WECHAT_COVER_IMAGE_PATH` is empty, the article's existing `thumb_media_id` is used.
 
 ```python
 from pathlib import Path

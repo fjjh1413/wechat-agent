@@ -25,6 +25,7 @@ from wechat_agent.persistence.repositories import (
     JobRepository,
     WorkflowCheckpointRepository,
 )
+from wechat_agent.wechat.media_pipeline import MediaPipelineError
 
 
 class FakeResearchService:
@@ -91,6 +92,12 @@ class FakePublisher:
             draft_media_id="draft-media-id",
             publish_id="publish-id",
         )
+
+
+class FailingMediaPublisher(FakePublisher):
+    async def publish(self, article: WeChatDraftArticle) -> PublicationSubmission:
+        self.calls.append(article)
+        raise MediaPipelineError("Article body image does not exist: missing.png")
 
 
 def test_workflow_runner_researches_drafts_persists_article_and_advances_job() -> None:
@@ -397,3 +404,39 @@ def test_workflow_runner_marks_job_failed_when_drafting_fails() -> None:
     assert saved_job is not None
     assert saved_job.status == JobStatus.FAILED
     assert saved_job.error_message == "LLM unavailable"
+
+
+def test_workflow_runner_marks_job_failed_when_media_preparation_fails() -> None:
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    fake_publisher = FailingMediaPublisher()
+
+    with Session(engine) as session:
+        job = JobRepository(session).create_job(topic="AI workflow")
+        runner = ArticleWorkflowRunner(
+            session=session,
+            research_service=FakeResearchService(),
+            article_generator=FakeArticleGenerator(),
+            default_model="openai/gpt-5-mini",
+            default_search_provider="tavily",
+            human_review_required=True,
+            publisher=fake_publisher,
+        )
+
+        with pytest.raises(MediaPipelineError, match="missing.png"):
+            asyncio.run(
+                runner.run_job(
+                    job.id,
+                    JobRunRequest(
+                        thumb_media_id="cover-media-id",
+                        publish=True,
+                        human_reviewed=True,
+                    ),
+                )
+            )
+        saved_job = JobRepository(session).get_job(job.id)
+
+    assert saved_job is not None
+    assert saved_job.status == JobStatus.FAILED
+    assert saved_job.error_message == "Article body image does not exist: missing.png"
+    assert len(fake_publisher.calls) == 1

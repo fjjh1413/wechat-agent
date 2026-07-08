@@ -46,6 +46,8 @@ from wechat_agent.research.dependencies import get_research_service
 from wechat_agent.research.providers import ResearchProviderError
 from wechat_agent.research.service import ResearchConfigurationError, ResearchService
 from wechat_agent.wechat.client import WeChatAPIError, WeChatClient
+from wechat_agent.wechat.media_pipeline import MediaPipelineError
+from wechat_agent.wechat.publisher import build_wechat_publisher
 from wechat_agent.worker.queue import JobTaskQueue, get_job_task_queue
 
 router = APIRouter()
@@ -232,7 +234,7 @@ async def _run_job_or_raise(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except JobWorkflowConflictError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
-    except WorkflowConfigurationError as exc:
+    except (WorkflowConfigurationError, MediaPipelineError) as exc:
         session.commit()
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     except ResearchConfigurationError as exc:
@@ -409,24 +411,27 @@ async def create_wechat_draft(
             detail="WeChat credentials are not configured",
         )
 
+    publisher = build_wechat_publisher(settings)
+    if publisher is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="WeChat credentials are not configured",
+        )
+
     try:
-        async with WeChatClient(
-            app_id=settings.wechat_app_id,
-            app_secret=settings.wechat_app_secret.get_secret_value(),
-            base_url=settings.wechat_api_base_url,
-        ) as client:
-            access_token = await client.get_access_token()
-            draft_media_id = await client.add_draft(access_token, [request.article])
-            publish_id = None
-            if request.publish:
-                publish_id = await client.publish_draft(access_token, draft_media_id)
+        submission = await publisher.submit(request.article, publish=request.publish)
     except WeChatAPIError as exc:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail={"message": str(exc), "errcode": exc.errcode, "payload": exc.payload},
         ) from exc
+    except MediaPipelineError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
-    return CreateDraftResponse(draft_media_id=draft_media_id, publish_id=publish_id)
+    return CreateDraftResponse(
+        draft_media_id=submission.draft_media_id,
+        publish_id=submission.publish_id,
+    )
 
 
 @router.get("/wechat/publish/{publish_id}", response_model=PublishStatus)

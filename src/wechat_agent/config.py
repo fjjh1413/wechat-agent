@@ -1,4 +1,5 @@
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -28,6 +29,9 @@ class Settings(BaseSettings):
     wechat_app_id: str | None = None
     wechat_app_secret: SecretStr | None = None
     wechat_api_base_url: str = "https://api.weixin.qq.com"
+    wechat_article_content_format: Literal["html", "markdown"] = "html"
+    wechat_article_image_base_dir: str | None = None
+    wechat_cover_image_path: str | None = None
     default_author: str | None = None
     default_thumb_media_id: str = "cover-media-id"
     human_review_required: bool = True

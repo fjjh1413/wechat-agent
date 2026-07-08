@@ -21,7 +21,8 @@ from wechat_agent.research.dependencies import get_research_service
 from wechat_agent.research.providers import ResearchProviderError
 from wechat_agent.research.service import ResearchConfigurationError
 from wechat_agent.wechat.client import WeChatAPIError
-from wechat_agent.wechat.publisher import WeChatPublisher
+from wechat_agent.wechat.media_pipeline import MediaPipelineError
+from wechat_agent.wechat.publisher import build_wechat_publisher
 from wechat_agent.worker.celery_app import celery_app
 
 RETRIABLE_WORKER_ERRORS = (ArticleGenerationError, ResearchProviderError, WeChatAPIError)
@@ -36,22 +37,10 @@ class WorkerServices:
 
 def build_worker_services(settings: Settings, session: Session) -> WorkerServices:
     del session
-    app_secret = (
-        settings.wechat_app_secret.get_secret_value() if settings.wechat_app_secret else None
-    )
-    publisher = (
-        WeChatPublisher(
-            app_id=settings.wechat_app_id,
-            app_secret=app_secret,
-            base_url=settings.wechat_api_base_url,
-        )
-        if settings.wechat_app_id and app_secret
-        else None
-    )
     return WorkerServices(
         research_service=get_research_service(settings),
         article_generator=get_article_generator(settings),
-        publisher=publisher,
+        publisher=build_wechat_publisher(settings),
     )
 
 
@@ -89,7 +78,7 @@ def run_job_task(self: Task, job_id: str, request_payload: dict[str, Any]) -> di
                 raise self.retry(exc=exc) from exc
             session.commit()
             raise
-        except (JobWorkflowConflictError, ResearchConfigurationError):
+        except (JobWorkflowConflictError, MediaPipelineError, ResearchConfigurationError):
             session.commit()
             raise
         except Exception:
