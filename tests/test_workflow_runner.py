@@ -366,6 +366,59 @@ def test_workflow_runner_publishes_only_approved_locked_article() -> None:
     assert len(fake_publisher.calls) == 1
 
 
+def test_workflow_runner_publishes_current_locked_article_after_edit() -> None:
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    fake_publisher = FakePublisher()
+
+    with Session(engine) as session:
+        job = JobRepository(session).create_job(topic="AI workflow")
+        runner = ArticleWorkflowRunner(
+            session=session,
+            research_service=FakeResearchService(),
+            article_generator=FakeArticleGenerator(),
+            default_model="openai/gpt-5-mini",
+            default_search_provider="tavily",
+            human_review_required=True,
+            publisher=fake_publisher,
+        )
+        draft_request = JobRunRequest(thumb_media_id="cover-media-id")
+
+        draft_result = asyncio.run(runner.run_job(job.id, draft_request))
+        article = ArticleRepository(session).get_article(draft_result.article_id)
+        assert article is not None
+        article.content = "<p>Editor changed body</p>"
+        article.digest = "Editor digest"
+        content_hash = compute_article_content_hash(article)
+        ReviewRepository(session).record_action(
+            article_id=article.id,
+            action=ReviewAction.APPROVE,
+            reviewer="editor@example.com",
+            comment="Approved edited article",
+            content_hash=content_hash,
+        )
+        ReviewRepository(session).record_action(
+            article_id=article.id,
+            action=ReviewAction.LOCK,
+            reviewer="editor@example.com",
+            comment=None,
+            content_hash=content_hash,
+        )
+        article.status = ArticleStatus.LOCKED
+        JobRepository(session).set_status(job.id, JobStatus.APPROVED)
+        session.commit()
+
+        asyncio.run(
+            runner.run_job(
+                job.id,
+                draft_request.model_copy(update={"publish": True}),
+            )
+        )
+
+    assert fake_publisher.calls[0].content == "<p>Editor changed body</p>"
+    assert fake_publisher.calls[0].digest == "Editor digest"
+
+
 def test_workflow_runner_blocks_publish_for_unlocked_article() -> None:
     engine = create_engine("sqlite+pysqlite:///:memory:")
     Base.metadata.create_all(engine)

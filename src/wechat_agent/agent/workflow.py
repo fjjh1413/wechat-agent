@@ -437,9 +437,12 @@ class ArticleWorkflowRunner:
                 )
                 self.session.commit()
                 return {"draft_media_id": None, "publish_id": None}
+            article_record = self.articles.get_article(state["article_id"])
+            if article_record is None:
+                raise JobWorkflowNotFoundError(f"Article not found: {state['article_id']}")
             publish_result = await self._publish_article(
                 job_id=state["job_id"],
-                article=state["article"],
+                article=_article_record_to_draft(article_record),
                 article_id=state["article_id"],
             )
             publication = publish_result.publication
@@ -624,6 +627,19 @@ def compute_article_content_hash(article: ArticleRecord) -> str:
     }
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
+
+
+def _article_record_to_draft(article: ArticleRecord) -> WeChatDraftArticle:
+    return WeChatDraftArticle.model_validate(
+        {
+            "title": article.title,
+            "content": article.content,
+            "thumb_media_id": article.thumb_media_id,
+            "author": article.author,
+            "digest": article.digest,
+            "content_source_url": article.content_source_url,
+        }
+    )
 
 
 def _is_article_approved_and_locked(

@@ -115,12 +115,32 @@ class ArticleUpdateResponse(BaseModel):
     content_hash: str
 
 
+class ArticleQualityCheckResponse(BaseModel):
+    checker_name: str
+    score: float = Field(ge=0.0)
+    passed: bool
+    severity: str
+    message: str
+    evidence: dict[str, Any]
+
+
+class ArticleDetailResponse(BaseModel):
+    article_id: str
+    job_id: str | None = None
+    article_status: ArticleStatusValue
+    article: WeChatDraftArticle
+    sources: list[SourceDocument]
+    quality_reports: list[ArticleQualityCheckResponse]
+    content_hash: str
+
+
 class JobResponse(BaseModel):
     id: str
     topic: str
     status: JobStatusValue
     model: str | None = None
     search_provider: str | None = None
+    article_id: str | None = None
     error_message: str | None = None
     created_at: datetime
     updated_at: datetime

@@ -148,6 +148,22 @@ def test_create_auto_draft_job_accepts_topic_only_and_returns_draft_with_sources
         "Second source",
     ]
 
+    jobs_response = client.get("/jobs")
+    article_response = client.get(f"/articles/{body['article_id']}")
+
+    assert jobs_response.status_code == 200
+    assert jobs_response.json()["data"][0]["article_id"] == body["article_id"]
+    assert article_response.status_code == 200
+    article_body = article_response.json()
+    assert article_body["article_id"] == body["article_id"]
+    assert article_body["article_status"] == "in_review"
+    assert article_body["article"]["title"] == "Generated draft"
+    assert [source["title"] for source in article_body["sources"]] == [
+        "Strong duplicate",
+        "Second source",
+    ]
+    assert len(article_body["content_hash"]) == 64
+
 
 def test_run_job_endpoint_researches_drafts_and_returns_reviewing_job() -> None:
     fake_research = FakeResearchService()

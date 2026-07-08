@@ -18,8 +18,10 @@ from wechat_agent.api.errors import sanitize_error_payload, sanitize_error_text
 from wechat_agent.api.security import require_api_key
 from wechat_agent.config import Settings, get_settings
 from wechat_agent.domain import (
+    ArticleDetailResponse,
     ArticleDraftRequest,
     ArticleDraftResponse,
+    ArticleQualityCheckResponse,
     ArticleReviewActionValue,
     ArticleReviewRequest,
     ArticleReviewResponse,
@@ -337,11 +339,18 @@ def _job_to_response(job: JobRecord) -> JobResponse:
         status=JobStatusValue(job.status.value),
         model=job.model,
         search_provider=job.search_provider,
+        article_id=_latest_article_id(job),
         error_message=job.error_message,
         created_at=job.created_at,
         updated_at=job.updated_at,
         completed_at=job.completed_at,
     )
+
+
+def _latest_article_id(job: JobRecord) -> str | None:
+    if not job.articles:
+        return None
+    return max(job.articles, key=lambda article: article.created_at).id
 
 
 def _workflow_result_to_response(result: ArticleWorkflowResult) -> JobRunResponse:
@@ -400,6 +409,39 @@ def _ranked_sources(sources: list[SourceRecord]) -> list[SourceRecord]:
         sources,
         key=lambda source: (source.credibility_score, len(source.content)),
         reverse=True,
+    )
+
+
+@router.get("/articles/{article_id}", response_model=ArticleDetailResponse)
+def get_article(
+    article_id: str,
+    session: Annotated[Session, Depends(get_db_session)],
+) -> ArticleDetailResponse:
+    article = ArticleRepository(session).get_article(article_id)
+    if article is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Article not found")
+    return _article_detail_to_response(article)
+
+
+def _article_detail_to_response(article: ArticleRecord) -> ArticleDetailResponse:
+    return ArticleDetailResponse(
+        article_id=article.id,
+        job_id=article.job_id,
+        article_status=ArticleStatusValue(article.status.value),
+        article=_article_record_to_draft(article),
+        sources=[_source_record_to_document(source) for source in _ranked_sources(article.sources)],
+        quality_reports=[
+            ArticleQualityCheckResponse(
+                checker_name=report.checker_name,
+                score=report.score,
+                passed=report.passed,
+                severity=report.severity.value,
+                message=report.message,
+                evidence=report.evidence,
+            )
+            for report in article.quality_reports
+        ],
+        content_hash=compute_article_content_hash(article),
     )
 
 
