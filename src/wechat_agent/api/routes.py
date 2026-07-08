@@ -14,6 +14,7 @@ from wechat_agent.agent.workflow import (
     compute_article_content_hash,
 )
 from wechat_agent.api.audit import record_audit_event
+from wechat_agent.api.errors import sanitize_error_payload, sanitize_error_text
 from wechat_agent.api.security import require_api_key
 from wechat_agent.config import Settings, get_settings
 from wechat_agent.domain import (
@@ -305,7 +306,10 @@ async def _run_job_or_raise(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     except (WorkflowConfigurationError, MediaPipelineError) as exc:
         session.commit()
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=sanitize_error_text(str(exc)),
+        ) from exc
     except ResearchConfigurationError as exc:
         session.commit()
         raise HTTPException(
@@ -314,7 +318,10 @@ async def _run_job_or_raise(
         ) from exc
     except (ArticleGenerationError, ResearchProviderError) as exc:
         session.commit()
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=sanitize_error_text(str(exc)),
+        ) from exc
 
 
 def _to_job_status(status_value: JobStatusValue | None) -> JobStatus | None:
@@ -540,7 +547,7 @@ async def generate_article_draft(
     except ArticleGenerationError as exc:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=str(exc),
+            detail=sanitize_error_text(str(exc)),
         ) from exc
 
     response = ArticleDraftResponse(
@@ -594,7 +601,7 @@ async def _run_research(
     except ResearchProviderError as exc:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=str(exc),
+            detail=sanitize_error_text(str(exc)),
         ) from exc
 
 
@@ -632,7 +639,10 @@ async def create_wechat_draft(
             detail=_wechat_error_detail(exc),
         ) from exc
     except MediaPipelineError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=sanitize_error_text(str(exc)),
+        ) from exc
 
     record_audit_event(
         session=session,
@@ -693,10 +703,10 @@ async def get_wechat_publish_status(
 
 def _wechat_error_detail(exc: WeChatAPIError) -> dict[str, object]:
     return {
-        "message": str(exc),
+        "message": sanitize_error_text(str(exc)),
         "errcode": exc.errcode,
         "category": exc.category.value,
         "retriable": exc.retriable,
         "status_code": exc.status_code,
-        "payload": exc.payload,
+        "payload": sanitize_error_payload(exc.payload),
     }

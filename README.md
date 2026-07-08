@@ -56,6 +56,13 @@ header. Protected write operations record an audit log with the hashed key id, r
 action, resource type, and resource id. Startup rejects `API_AUTH_ENABLED=false` outside
 `local` and `test` environments.
 
+When `ENVIRONMENT` is not `local` or `test`, startup also requires production-grade configuration:
+`API_AUTH_KEYS` entries must be at least 32 characters, `DATABASE_URL` must not use the default
+local credentials, `WECHAT_APP_ID` and `WECHAT_APP_SECRET` must be present, and the configured
+`DEFAULT_SEARCH_PROVIDER` must have its API key. Unexpected server errors return a generic
+`Internal server error` response while details stay in logs; known external API error payloads are
+redacted before being returned.
+
 Publishing through the workflow is blocked unless the persisted article is both `approved` and
 `locked`. The legacy `human_reviewed` request flag is not treated as approval. Direct
 `POST /wechat/drafts` can create a WeChat draft, but it cannot publish.

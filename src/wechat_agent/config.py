@@ -59,6 +59,20 @@ class Settings(BaseSettings):
     exa_api_key: SecretStr | None = None
 
 
+def secret_value(secret: SecretStr | None) -> str | None:
+    if secret is None:
+        return None
+    value = secret.get_secret_value().strip()
+    return value or None
+
+
+def secret_csv_values(secret: SecretStr | None) -> list[str]:
+    value = secret_value(secret)
+    if value is None:
+        return []
+    return [item.strip() for item in value.split(",") if item.strip()]
+
+
 @lru_cache
 def get_settings() -> Settings:
     return Settings()

@@ -6,7 +6,7 @@ from typing import Annotated
 from fastapi import Depends, HTTPException, Request, Security, status
 from fastapi.security import APIKeyHeader
 
-from wechat_agent.config import Settings, get_settings
+from wechat_agent.config import Settings, get_settings, secret_csv_values
 
 API_KEY_HEADER_NAME = "X-API-Key"
 _api_key_header = APIKeyHeader(name=API_KEY_HEADER_NAME, auto_error=False)
@@ -64,10 +64,7 @@ def principal_from_request(request: Request) -> AuthenticatedPrincipal:
 
 
 def _configured_api_keys(settings: Settings) -> list[str]:
-    if settings.api_auth_keys is None:
-        return []
-    raw_value = settings.api_auth_keys.get_secret_value()
-    return [key.strip() for key in raw_value.split(",") if key.strip()]
+    return secret_csv_values(settings.api_auth_keys)
 
 
 def _key_id(api_key: str) -> str:

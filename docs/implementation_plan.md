@@ -2,7 +2,7 @@
 
 ## Phase 0: Launch Blockers
 - [x] API authentication and operation audit logs.
-- [ ] Production secret/config validation and sanitized errors.
+- [x] Production secret/config validation and sanitized errors.
 - [ ] Real WeChat API smoke test and Chrome dry-run smoke test.
 
 ## Phase 1: Product Console
