@@ -12,6 +12,9 @@ from wechat_agent.wechat.media_pipeline import (
     ArticleMediaInput,
     WeChatArticleMediaPipeline,
 )
+from wechat_agent.wechat.token_cache import InMemoryWeChatTokenCache, WeChatTokenCache
+
+_DEFAULT_TOKEN_CACHE = InMemoryWeChatTokenCache()
 
 
 class WeChatPublisherSettings(Protocol):
@@ -51,6 +54,7 @@ class WeChatPublisher:
         image_base_dir: Path | None = None,
         cover_image_path: Path | None = None,
         http_client: AsyncHTTPClient | None = None,
+        token_cache: WeChatTokenCache | None = None,
     ) -> None:
         self.app_id = app_id
         self.app_secret = app_secret
@@ -59,6 +63,7 @@ class WeChatPublisher:
         self.image_base_dir = image_base_dir
         self.cover_image_path = cover_image_path
         self.http_client = http_client
+        self.token_cache = token_cache
 
     async def submit(
         self,
@@ -71,6 +76,7 @@ class WeChatPublisher:
             app_secret=self.app_secret,
             base_url=self.base_url,
             http_client=self.http_client,
+            token_cache=self.token_cache,
         ) as client:
             access_token = await client.get_access_token()
             prepared_article = await self._prepare_article(
@@ -139,6 +145,7 @@ def build_wechat_publisher(settings: WeChatPublisherSettings) -> WeChatPublisher
         content_format=ArticleContentFormat(settings.wechat_article_content_format),
         image_base_dir=_optional_path(settings.wechat_article_image_base_dir),
         cover_image_path=_optional_path(settings.wechat_cover_image_path),
+        token_cache=_DEFAULT_TOKEN_CACHE,
     )
 
 

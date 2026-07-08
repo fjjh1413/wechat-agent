@@ -11,7 +11,8 @@ The first implementation slice focuses on the official WeChat API path:
 - Run deterministic quality gates for fact support, citation coverage, similarity, and platform risk.
 - Build WeChat draft payloads.
 - Prepare article HTML, body images, and cover thumbs before WeChat draft submission.
-- Request `access_token`, create drafts, submit drafts for publishing, and poll publish status.
+- Cache `access_token`, create drafts, submit drafts for publishing, poll publish status, and
+  classify retryable WeChat errors.
 - Expose a minimal FastAPI boundary.
 
 ## Quick Start
@@ -51,6 +52,10 @@ Publishing through the workflow is blocked unless the persisted article is both 
 `locked`. The legacy `human_reviewed` request flag is not treated as approval. Direct
 `POST /wechat/drafts` can create a WeChat draft, but it cannot publish.
 Keep `WECHAT_APP_ID` and `WECHAT_APP_SECRET` in `.env` or a secret manager.
+The official API path caches `access_token` in process with a refresh margin and only retries
+transient WeChat failures such as expired tokens, rate limits, system-busy responses, and HTTP 5xx.
+Permission errors and content-risk errors are surfaced as blocking failures instead of being
+retried by the Worker.
 
 ## Manage Jobs
 
@@ -204,6 +209,12 @@ WECHAT_COVER_IMAGE_PATH="assets/cover.jpg" # optional; uploads and binds thumb_m
 
 If `WECHAT_COVER_IMAGE_PATH` is empty, the article's existing `thumb_media_id` is used.
 
+The publisher follows the official API sequence: fetch/cache token, upload body images with
+`media/uploadimg`, upload cover material with `material/add_material`, create the draft with
+`draft/add`, optionally submit with `freepublish/submit`, then poll with `freepublish/get`.
+`tests/test_wechat_publish_integration.py` runs this sequence against an `httpx.MockTransport`
+mock WeChat server.
+
 ```python
 from pathlib import Path
 
@@ -289,7 +300,9 @@ Invoke-RestMethod -Method Post `
 - markdown-it-py parser usage: https://markdown-it-py.readthedocs.io/en/latest/using.html
 - nh3 sanitizer options: https://nh3.readthedocs.io/en/latest/
 - HTTPX multipart file upload: https://www.python-httpx.org/quickstart/#sending-multipart-file-uploads
+- HTTPX transport retry scope: https://www.python-httpx.org/advanced/transports/
 - WeChat media interface reference via wechatpy: https://docs.wechatpy.org/zh-cn/stable/client/media.html
+- WeChat SDK token/session behavior reference via wechatpy: https://docs.wechatpy.org/zh_CN/stable/_modules/wechatpy/client.html
 - LiteLLM structured outputs: https://docs.litellm.ai/docs/completion/json_mode
 - LiteLLM API key and API base configuration: https://docs.litellm.ai/docs/set_keys
 - HTTPX async client and timeouts: https://www.python-httpx.org/api/

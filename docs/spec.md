@@ -132,7 +132,9 @@ async def create_draft(
 - The media pipeline can convert Markdown/HTML into sanitized WeChat-compatible HTML, upload body
   images through `uploadimg`, upload a cover as `thumb`, and return a complete article payload.
 - The WeChat publisher automatically runs the media pipeline before creating and publishing drafts.
-- The WeChat client can request tokens, create drafts, submit drafts for publishing, and surface API errors.
+- The WeChat client can cache tokens, create drafts, submit drafts for publishing, poll publish
+  status, classify WeChat API errors, retry transient failures, and avoid retrying permission or
+  content-risk blocking failures.
 - Tests prove payload, source retrieval, article generation, route boundary, and API error handling behavior.
 
 ## Open Questions

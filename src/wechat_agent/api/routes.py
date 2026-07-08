@@ -63,9 +63,11 @@ from wechat_agent.research.service import ResearchConfigurationError, ResearchSe
 from wechat_agent.wechat.client import WeChatAPIError, WeChatClient
 from wechat_agent.wechat.media_pipeline import MediaPipelineError
 from wechat_agent.wechat.publisher import build_wechat_publisher
+from wechat_agent.wechat.token_cache import InMemoryWeChatTokenCache
 from wechat_agent.worker.queue import JobTaskQueue, get_job_task_queue
 
 router = APIRouter()
+_WECHAT_TOKEN_CACHE = InMemoryWeChatTokenCache()
 
 ResearchProviderName = Literal["tavily", "firecrawl", "exa"]
 SUPPORTED_RESEARCH_PROVIDERS: tuple[ResearchProviderName, ...] = ("tavily", "firecrawl", "exa")
@@ -531,7 +533,7 @@ async def create_wechat_draft(
     except WeChatAPIError as exc:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail={"message": str(exc), "errcode": exc.errcode, "payload": exc.payload},
+            detail=_wechat_error_detail(exc),
         ) from exc
     except MediaPipelineError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
@@ -558,13 +560,14 @@ async def get_wechat_publish_status(
             app_id=settings.wechat_app_id,
             app_secret=settings.wechat_app_secret.get_secret_value(),
             base_url=settings.wechat_api_base_url,
+            token_cache=_WECHAT_TOKEN_CACHE,
         ) as client:
             access_token = await client.get_access_token()
             raw = await client.get_publish_status(access_token, publish_id)
     except WeChatAPIError as exc:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail={"message": str(exc), "errcode": exc.errcode, "payload": exc.payload},
+            detail=_wechat_error_detail(exc),
         ) from exc
 
     status_value = raw.get("publish_status")
@@ -573,3 +576,14 @@ async def get_wechat_publish_status(
         status=int(status_value) if status_value is not None else None,
         raw=raw,
     )
+
+
+def _wechat_error_detail(exc: WeChatAPIError) -> dict[str, object]:
+    return {
+        "message": str(exc),
+        "errcode": exc.errcode,
+        "category": exc.category.value,
+        "retriable": exc.retriable,
+        "status_code": exc.status_code,
+        "payload": exc.payload,
+    }

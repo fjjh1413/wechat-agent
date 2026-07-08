@@ -23,8 +23,9 @@ from wechat_agent.persistence.dependencies import get_db_session
 from wechat_agent.persistence.models import Base, JobStatus
 from wechat_agent.persistence.repositories import JobRepository
 from wechat_agent.research.providers import ResearchProviderError
+from wechat_agent.wechat.client import WeChatAPIError, WeChatErrorCategory
 from wechat_agent.worker.queue import get_job_task_queue
-from wechat_agent.worker.tasks import WorkerServices, run_job_task
+from wechat_agent.worker.tasks import WorkerServices, is_retriable_worker_error, run_job_task
 
 
 class FakeTaskQueue:
@@ -241,3 +242,21 @@ def test_celery_task_retries_retriable_failures(
         saved_job = JobRepository(session).get_job(job_id)
     assert saved_job is not None
     assert saved_job.status == JobStatus.CREATED
+
+
+def test_worker_only_retries_retriable_wechat_errors() -> None:
+    permission_error = WeChatAPIError(
+        "api unauthorized",
+        errcode=48001,
+        category=WeChatErrorCategory.PERMISSION,
+        retriable=False,
+    )
+    server_error = WeChatAPIError(
+        "system busy",
+        errcode=-1,
+        category=WeChatErrorCategory.SERVER,
+        retriable=True,
+    )
+
+    assert is_retriable_worker_error(permission_error) is False
+    assert is_retriable_worker_error(server_error) is True

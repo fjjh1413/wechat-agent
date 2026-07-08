@@ -73,7 +73,7 @@ def run_job_task(self: Task, job_id: str, request_payload: dict[str, Any]) -> di
         try:
             result = asyncio.run(runner.run_job(job_id, request))
         except RETRIABLE_WORKER_ERRORS as exc:
-            if _should_retry(self):
+            if is_retriable_worker_error(exc) and _should_retry(self):
                 session.rollback()
                 raise self.retry(exc=exc) from exc
             session.commit()
@@ -95,6 +95,12 @@ def run_job_task(self: Task, job_id: str, request_payload: dict[str, Any]) -> di
         "draft_media_id": result.draft_media_id,
         "publish_id": result.publish_id,
     }
+
+
+def is_retriable_worker_error(exc: BaseException) -> bool:
+    if isinstance(exc, WeChatAPIError):
+        return exc.retriable
+    return isinstance(exc, (ArticleGenerationError, ResearchProviderError))
 
 
 def _should_retry(task: Task) -> bool:
