@@ -6,9 +6,9 @@
 - [x] Real WeChat API smoke test and Chrome dry-run smoke test.
 
 ## Phase 1: Product Console
-- [ ] Job/source/draft list views.
-- [ ] Draft preview/editing.
-- [ ] Quality report, review, lock, and publish controls.
+- [x] Job/source/draft list views.
+- [x] Draft preview/editing.
+- [x] Quality report, review, lock, and publish controls.
 
 ## Phase 2: Operations
 - [ ] Structured logs, request IDs, cost reporting, and failure reports.

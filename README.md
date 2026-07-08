@@ -48,6 +48,25 @@ docker run -d -p 6379:6379 --name wechat-agent-redis redis:7
 python -m celery -A wechat_agent.worker.celery_app:celery_app worker --loglevel=INFO
 ```
 
+Run the frontend console:
+
+```powershell
+Set-Location frontend
+npm install
+npm run dev
+```
+
+Open `http://127.0.0.1:5173` and enter the API key configured in `API_AUTH_KEYS`. The Vite dev
+server proxies `/api` to `http://127.0.0.1:8000`.
+
+Frontend checks:
+
+```powershell
+npm run lint
+npm run test
+npm run build
+```
+
 Run deployment smoke checks:
 
 ```powershell
