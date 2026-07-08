@@ -48,6 +48,21 @@ docker run -d -p 6379:6379 --name wechat-agent-redis redis:7
 python -m celery -A wechat_agent.worker.celery_app:celery_app worker --loglevel=INFO
 ```
 
+Run deployment smoke checks:
+
+```powershell
+python -m wechat_agent.smoke config
+python -m wechat_agent.smoke wechat-api --mode mock
+python -m wechat_agent.smoke wechat-api --mode real
+python -m wechat_agent.smoke chrome-dry-run
+```
+
+The installed console entry point is equivalent:
+
+```powershell
+wechat-agent-smoke wechat-api --mode mock
+```
+
 ## Safety Defaults
 
 API authentication is enabled by default for every route except `/health`. Configure
@@ -243,6 +258,11 @@ The publisher follows the official API sequence: fetch/cache token, upload body 
 `tests/test_wechat_publish_integration.py` runs this sequence against an `httpx.MockTransport`
 mock WeChat server.
 
+For production smoke tests, `python -m wechat_agent.smoke wechat-api --mode real` only requests an
+access token by default. Creating a real WeChat draft requires `--allow-create-draft`; publishing
+requires both `--allow-create-draft` and `--allow-publish`. Querying an existing publish task can be
+done with `--publish-id`.
+
 ## Chrome Browser Fallback
 
 When the official draft API returns a permission error, `POST /wechat/drafts` can fall back to a
@@ -272,6 +292,10 @@ If the automation sees captcha, login, or risk-control markers, it returns
 `manual_required=true`, captures a screenshot when configured, and does not click Save. With
 `WECHAT_BROWSER_ALLOW_SAVE=false`, the automation fills the editor and returns `status=dry_run`
 without saving.
+
+`python -m wechat_agent.smoke chrome-dry-run` always forces `allow_save=false` even if
+`WECHAT_BROWSER_ALLOW_SAVE=true`, so it can be used as a local browser smoke check without creating
+or modifying a saved draft.
 
 ```python
 from pathlib import Path
