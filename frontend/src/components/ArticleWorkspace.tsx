@@ -315,7 +315,7 @@ function buildPreviewHtml(content: string) {
       img { max-width: 100%; height: auto; }
       p { margin: 0 0 14px; }
       h1, h2, h3 { line-height: 1.35; margin: 20px 0 12px; }
-      a { color: #0f766e; }
+      a { color: #1e3a5f; }
     </style>
   </head>
   <body>${content}</body>

@@ -1,6 +1,9 @@
 .app-shell {
   min-height: 100vh;
   padding: 20px;
+  background:
+    linear-gradient(180deg, rgba(30, 58, 95, 0.96), rgba(30, 58, 95, 1)),
+    var(--bg);
 }
 
 .topbar,
@@ -34,8 +37,8 @@
 
 .brand-mark {
   align-items: center;
-  background: #e7f5f3;
-  border: 1px solid #bfe4de;
+  background: #dbe8f5;
+  border: 1px solid #b5c8dc;
   border-radius: 8px;
   color: var(--action);
   display: inline-flex;
@@ -100,7 +103,7 @@
 }
 
 .overview-copy .eyebrow {
-  color: #93e3d6;
+  color: #b8d0ec;
 }
 
 .overview-copy strong {
@@ -136,7 +139,7 @@
   align-items: center;
   background: rgba(255, 255, 255, 0.12);
   border-radius: 7px;
-  color: #b8fff3;
+  color: #d8e8f8;
   display: inline-flex;
   grid-row: span 2;
   height: 34px;
@@ -275,7 +278,7 @@
 .field textarea:focus {
   background: var(--surface-soft);
   border-color: var(--action);
-  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.14);
+  box-shadow: 0 0 0 3px rgba(30, 58, 95, 0.18);
   outline: none;
 }
 
@@ -324,7 +327,7 @@
 .primary-button:hover:not(:disabled) {
   background: var(--action-strong);
   border-color: var(--action-strong);
-  box-shadow: 0 8px 18px rgba(15, 118, 110, 0.18);
+  box-shadow: 0 8px 18px rgba(30, 58, 95, 0.24);
 }
 
 .secondary-button,
@@ -336,7 +339,7 @@
 
 .secondary-button:hover:not(:disabled),
 .icon-button:hover:not(:disabled) {
-  background: #eef8f6;
+  background: #e4edf7;
   border-color: var(--action);
   color: var(--action-strong);
 }
@@ -367,7 +370,7 @@
 
 button:focus-visible,
 a:focus-visible {
-  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.22);
+  box-shadow: 0 0 0 3px rgba(30, 58, 95, 0.26);
   outline: none;
 }
 
@@ -381,9 +384,9 @@ a:focus-visible {
 }
 
 .notice-success {
-  background: #ecfdf3;
-  border: 1px solid #bdeecf;
-  color: #14532d;
+  background: #e4edf7;
+  border: 1px solid #b5c8dc;
+  color: var(--primary);
 }
 
 .notice-error {
@@ -434,7 +437,7 @@ a:focus-visible {
 .job-row.selected {
   background: #ffffff;
   border-color: var(--action);
-  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.11);
+  box-shadow: 0 0 0 3px rgba(30, 58, 95, 0.16);
 }
 
 .job-row:disabled {
@@ -486,21 +489,21 @@ a:focus-visible {
 .status-draft,
 .status-drafting,
 .status-researching {
-  background: #edf5ff;
+  background: #e4edf7;
   color: var(--blue);
 }
 
 .status-reviewing,
 .status-in_review,
 .status-approved {
-  background: #ecfdf5;
+  background: #e4edf7;
   color: var(--green);
 }
 
 .status-locked,
 .status-publishing,
 .status-published {
-  background: #eef4ff;
+  background: #d9e5f2;
   color: var(--primary);
 }
 
@@ -638,7 +641,7 @@ a:focus-visible {
 }
 
 .severity-info {
-  background: #edf5ff;
+  background: #e4edf7;
   color: var(--blue);
 }
 
