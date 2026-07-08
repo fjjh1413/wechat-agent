@@ -6,6 +6,7 @@ import httpx
 
 from wechat_agent.config import Settings
 from wechat_agent.domain import WeChatDraftArticle
+from wechat_agent.wechat.browser_fallback import PlaywrightWeChatBrowserDraftFallback
 from wechat_agent.wechat.media_pipeline import ArticleContentFormat
 from wechat_agent.wechat.publisher import WeChatPublisher, build_wechat_publisher
 
@@ -90,3 +91,23 @@ def test_build_wechat_publisher_uses_media_settings(tmp_path: Path) -> None:
 
 def test_build_wechat_publisher_returns_none_without_credentials() -> None:
     assert build_wechat_publisher(Settings(wechat_app_id=None, wechat_app_secret=None)) is None
+
+
+def test_build_wechat_publisher_configures_browser_fallback_when_enabled() -> None:
+    publisher = build_wechat_publisher(
+        Settings(
+            wechat_app_id="appid",
+            wechat_app_secret="secret",
+            wechat_browser_fallback_enabled=True,
+            wechat_browser_cdp_url="http://127.0.0.1:9333",
+            wechat_browser_editor_url="https://mp.weixin.qq.com/editor",
+            wechat_browser_allow_save=False,
+            wechat_browser_screenshot_dir=None,
+        )
+    )
+
+    assert publisher is not None
+    assert isinstance(publisher.browser_fallback, PlaywrightWeChatBrowserDraftFallback)
+    assert publisher.browser_fallback.cdp_url == "http://127.0.0.1:9333"
+    assert publisher.browser_fallback.config.editor_url == "https://mp.weixin.qq.com/editor"
+    assert publisher.browser_fallback.config.allow_save is False

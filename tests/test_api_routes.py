@@ -121,6 +121,11 @@ def test_create_draft_uses_configured_wechat_publisher_for_draft_only(
     assert response.json() == {
         "draft_media_id": "draft-media-id",
         "publish_id": None,
+        "method": "api",
+        "status": None,
+        "manual_required": False,
+        "message": None,
+        "screenshot_path": None,
     }
     assert fake_publisher.calls[0][0].title == "Draft title"
     assert fake_publisher.calls[0][1] is False

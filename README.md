@@ -13,6 +13,7 @@ The first implementation slice focuses on the official WeChat API path:
 - Prepare article HTML, body images, and cover thumbs before WeChat draft submission.
 - Cache `access_token`, create drafts, submit drafts for publishing, poll publish status, and
   classify retryable WeChat errors.
+- Fall back to a Playwright-controlled Chrome editor draft flow when draft API permission is missing.
 - Expose a minimal FastAPI boundary.
 
 ## Quick Start
@@ -56,6 +57,8 @@ The official API path caches `access_token` in process with a refresh margin and
 transient WeChat failures such as expired tokens, rate limits, system-busy responses, and HTTP 5xx.
 Permission errors and content-risk errors are surfaced as blocking failures instead of being
 retried by the Worker.
+The browser fallback is disabled by default and never clicks Save unless
+`WECHAT_BROWSER_ALLOW_SAVE=true`.
 
 ## Manage Jobs
 
@@ -215,6 +218,36 @@ The publisher follows the official API sequence: fetch/cache token, upload body 
 `tests/test_wechat_publish_integration.py` runs this sequence against an `httpx.MockTransport`
 mock WeChat server.
 
+## Chrome Browser Fallback
+
+When the official draft API returns a permission error, `POST /wechat/drafts` can fall back to a
+local Chrome session and fill the WeChat Official Account editor. It saves only a draft and does not
+publish. The fallback is intentionally opt-in:
+
+```powershell
+WECHAT_BROWSER_FALLBACK_ENABLED="true"
+WECHAT_BROWSER_CDP_URL="http://127.0.0.1:9222"
+WECHAT_BROWSER_ALLOW_SAVE="false" # default dry-run; set true only after manual verification
+WECHAT_BROWSER_SCREENSHOT_DIR="artifacts/wechat-browser"
+```
+
+Chrome must be running with a remote debugging endpoint. Chrome 136+ requires a non-default
+`--user-data-dir` for remote debugging, so use a dedicated automation profile and log in to the
+WeChat backend there once:
+
+```powershell
+Start-Process "$env:ProgramFiles\Google\Chrome\Application\chrome.exe" `
+  -ArgumentList @(
+    "--remote-debugging-port=9222",
+    "--user-data-dir=$env:LOCALAPPDATA\wechat-agent-chrome-profile"
+  )
+```
+
+If the automation sees captcha, login, or risk-control markers, it returns
+`manual_required=true`, captures a screenshot when configured, and does not click Save. With
+`WECHAT_BROWSER_ALLOW_SAVE=false`, the automation fills the editor and returns `status=dry_run`
+without saving.
+
 ```python
 from pathlib import Path
 
@@ -303,6 +336,10 @@ Invoke-RestMethod -Method Post `
 - HTTPX transport retry scope: https://www.python-httpx.org/advanced/transports/
 - WeChat media interface reference via wechatpy: https://docs.wechatpy.org/zh-cn/stable/client/media.html
 - WeChat SDK token/session behavior reference via wechatpy: https://docs.wechatpy.org/zh_CN/stable/_modules/wechatpy/client.html
+- Playwright `connect_over_cdp`: https://playwright.dev/python/docs/api/class-browsertype#browser-type-connect-over-cdp
+- Playwright locator fill: https://playwright.dev/python/docs/api/class-locator#locator-fill
+- Playwright browser close/disconnect semantics: https://playwright.dev/python/docs/api/class-browser#browser-close
+- Chrome remote debugging profile security: https://developer.chrome.com/blog/remote-debugging-port
 - LiteLLM structured outputs: https://docs.litellm.ai/docs/completion/json_mode
 - LiteLLM API key and API base configuration: https://docs.litellm.ai/docs/set_keys
 - HTTPX async client and timeouts: https://www.python-httpx.org/api/

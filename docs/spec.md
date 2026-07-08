@@ -7,7 +7,7 @@ The MVP optimizes for a safe publishing path:
 - Use official WeChat API endpoints as the primary publishing mechanism.
 - Keep a human review gate before publishing.
 - Make model and search providers replaceable.
-- Keep browser automation as a later fallback, not the core path.
+- Keep browser automation as an opt-in fallback, not the core path.
 
 ## Tech Stack
 - Python 3.12+ application code. Current local interpreter: Python 3.14.2.
@@ -102,7 +102,7 @@ async def create_draft(
 - Always: keep secrets in environment variables, never in source files.
 - Always: mock external WeChat calls in tests.
 - Ask first: changing the selected model provider strategy.
-- Ask first: adding browser automation that controls the logged-in Chrome account.
+- Ask first: enabling browser automation that controls the logged-in Chrome account and clicks Save.
 - Never: bypass WeChat platform limits or attempt to defeat verification/risk controls.
 - Never: commit `.env`, credentials, cookies, or browser profiles.
 
@@ -135,6 +135,8 @@ async def create_draft(
 - The WeChat client can cache tokens, create drafts, submit drafts for publishing, poll publish
   status, classify WeChat API errors, retry transient failures, and avoid retrying permission or
   content-risk blocking failures.
+- The Chrome fallback can connect over CDP, fill the WeChat editor, dry-run by default, save only
+  when explicitly allowed, and stop for captcha/login/risk-control markers with `manual_required`.
 - Tests prove payload, source retrieval, article generation, route boundary, and API error handling behavior.
 
 ## Open Questions

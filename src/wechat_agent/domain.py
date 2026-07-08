@@ -217,6 +217,11 @@ class CreateDraftRequest(BaseModel):
 class CreateDraftResponse(BaseModel):
     draft_media_id: str
     publish_id: str | None = None
+    method: Literal["api", "browser"] = "api"
+    status: str | None = None
+    manual_required: bool = False
+    message: str | None = None
+    screenshot_path: str | None = None
 
 
 class PublishStatus(BaseModel):

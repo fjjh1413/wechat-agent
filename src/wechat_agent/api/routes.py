@@ -541,6 +541,11 @@ async def create_wechat_draft(
     return CreateDraftResponse(
         draft_media_id=submission.draft_media_id,
         publish_id=submission.publish_id,
+        method=submission.method,
+        status=submission.status,
+        manual_required=submission.manual_required,
+        message=submission.message,
+        screenshot_path=submission.screenshot_path,
     )
 
 

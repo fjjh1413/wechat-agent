@@ -32,6 +32,14 @@ class Settings(BaseSettings):
     wechat_article_content_format: Literal["html", "markdown"] = "html"
     wechat_article_image_base_dir: str | None = None
     wechat_cover_image_path: str | None = None
+    wechat_browser_fallback_enabled: bool = False
+    wechat_browser_cdp_url: str = "http://127.0.0.1:9222"
+    wechat_browser_editor_url: str = (
+        "https://mp.weixin.qq.com/cgi-bin/appmsg?t=media/appmsg_edit&action=edit&type=10&lang=zh_CN"
+    )
+    wechat_browser_allow_save: bool = False
+    wechat_browser_timeout_ms: int = Field(default=30_000, ge=1_000, le=120_000)
+    wechat_browser_screenshot_dir: str | None = "artifacts/wechat-browser"
     default_author: str | None = None
     default_thumb_media_id: str = "cover-media-id"
     human_review_required: bool = True
