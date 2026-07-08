@@ -1,4 +1,4 @@
-import { KeyRound, RefreshCcw } from 'lucide-react'
+import { KeyRound, Newspaper, RefreshCcw } from 'lucide-react'
 
 interface ApiKeyBarProps {
   apiKey: string
@@ -15,30 +15,36 @@ export function ApiKeyBar({
 }: ApiKeyBarProps) {
   return (
     <header className="topbar">
-      <div>
-        <h1>WeChat Publisher Console</h1>
-        <p>Research, draft, review, and publish from one controlled workflow.</p>
+      <div className="brand-lockup">
+        <span className="brand-mark" aria-hidden="true">
+          <Newspaper size={22} />
+        </span>
+        <div>
+          <span className="eyebrow">自动化公众号 Agent</span>
+          <h1>公众号发布工作台</h1>
+          <p>检索、写稿、质检、审核、发布集中在一个可追溯流程里。</p>
+        </div>
       </div>
-      <div className="topbar-actions" aria-label="API connection controls">
+      <div className="topbar-actions" aria-label="接口连接控制">
         <label className="field compact">
           <span>
             <KeyRound aria-hidden="true" size={16} />
-            API Key
+            接口密钥
           </span>
           <input
-            aria-label="API key"
+            aria-label="接口密钥"
             type="password"
             value={apiKey}
             onChange={(event) => onApiKeyChange(event.target.value)}
-            placeholder="X-API-Key"
+            placeholder="输入 X-API-Key"
           />
         </label>
         <button
           type="button"
           className="icon-button"
           onClick={onRefresh}
-          aria-label="Refresh jobs"
-          title="Refresh jobs"
+          aria-label="刷新任务列表"
+          title="刷新任务列表"
           disabled={isRefreshing}
         >
           <RefreshCcw aria-hidden="true" size={18} />

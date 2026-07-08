@@ -39,14 +39,14 @@ test('creates a topic draft and opens the article workspace', async () => {
 
   renderWithClient(<App />)
 
-  await user.type(screen.getByLabelText(/api key/i), 'dev-local-key')
-  await user.type(screen.getByRole('textbox', { name: /topic/i }), 'AI publisher workflow')
-  await user.click(screen.getByRole('button', { name: /create draft/i }))
+  await user.type(screen.getByLabelText('接口密钥'), 'dev-local-key')
+  await user.type(screen.getByRole('textbox', { name: '选题' }), 'AI publisher workflow')
+  await user.click(screen.getByRole('button', { name: /生成草稿/i }))
 
   await waitFor(() => {
-    expect(screen.getByRole('heading', { name: /generated draft/i })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /生成草稿/i })).toBeInTheDocument()
   })
-  expect(screen.getByText('Source title')).toBeInTheDocument()
+  expect(screen.getByText('来源标题')).toBeInTheDocument()
   expect(fetchMock).toHaveBeenCalledWith(
     expect.stringContaining('/jobs/auto-drafts'),
     expect.objectContaining({
@@ -83,17 +83,17 @@ const jobFixture = {
 }
 
 const articleFixture = {
-  title: 'Generated draft',
-  content: '<p>Generated body</p>',
+  title: '生成草稿',
+  content: '<p>生成正文</p>',
   thumb_media_id: 'cover-media-id',
   author: 'Codex',
-  digest: 'Generated digest',
+  digest: '生成摘要',
 }
 
 const sourceFixture = {
   url: 'https://example.com/source',
-  title: 'Source title',
-  content: 'Source content',
+  title: '来源标题',
+  content: '来源内容',
   credibility_score: 0.91,
   provider: 'tavily',
 }

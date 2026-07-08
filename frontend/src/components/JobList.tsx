@@ -15,14 +15,14 @@ export function JobList({ jobs, selectedJobId, isLoading, onSelect }: JobListPro
     <section className="panel job-panel" aria-labelledby="jobs-title">
       <div className="panel-heading">
         <div>
-          <h2 id="jobs-title">Jobs</h2>
-          <p>Latest workflow activity.</p>
+          <h2 id="jobs-title">任务队列</h2>
+          <p>最近的检索、成稿、审核与发布状态。</p>
         </div>
         <Clock3 aria-hidden="true" size={20} />
       </div>
 
       {isLoading ? (
-        <div className="skeleton-list" aria-label="Loading jobs" aria-busy="true">
+        <div className="skeleton-list" aria-label="正在加载任务" aria-busy="true">
           <span />
           <span />
           <span />
@@ -30,7 +30,7 @@ export function JobList({ jobs, selectedJobId, isLoading, onSelect }: JobListPro
       ) : jobs.length === 0 ? (
         <div className="empty-state">
           <FileText aria-hidden="true" size={24} />
-          <p>No jobs yet.</p>
+          <p>暂无任务</p>
         </div>
       ) : (
         <div className="job-list" role="list">
@@ -43,6 +43,10 @@ export function JobList({ jobs, selectedJobId, isLoading, onSelect }: JobListPro
               disabled={!job.article_id}
             >
               <span className="job-topic">{job.topic}</span>
+              <span className="job-subline">
+                {job.model ?? '默认模型'} · {job.search_provider ?? '未记录搜索源'}
+              </span>
+              {job.error_message && <span className="job-error">{job.error_message}</span>}
               <span className="job-meta">
                 <StatusBadge status={job.status} />
                 <span>{formatDate(job.updated_at)}</span>
@@ -56,7 +60,7 @@ export function JobList({ jobs, selectedJobId, isLoading, onSelect }: JobListPro
 }
 
 function formatDate(value: string) {
-  return new Intl.DateTimeFormat(undefined, {
+  return new Intl.DateTimeFormat('zh-CN', {
     month: '2-digit',
     day: '2-digit',
     hour: '2-digit',

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertCircle, CheckCircle2 } from 'lucide-react'
+import { Activity, AlertCircle, AlertTriangle, CheckCircle2, SendHorizontal } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import type { ReactElement } from 'react'
 
 import { ApiError, createApiClient, type AutoDraftInput } from './api'
 import './App.css'
@@ -37,7 +38,7 @@ function App() {
     onSuccess: (result) => {
       setSelectedJob(result.job)
       setSelectedArticleId(result.article_id)
-      setNotice({ kind: 'success', message: 'Draft created and saved to workflow.' })
+      setNotice({ kind: 'success', message: '草稿已生成，并已保存到流程。' })
       queryClient.invalidateQueries({ queryKey: ['jobs'] })
       queryClient.setQueryData(['article', result.article_id, apiKey], {
         article_id: result.article_id,
@@ -56,7 +57,7 @@ function App() {
     mutationFn: (input: Parameters<typeof client.updateArticle>[1]) =>
       client.updateArticle(selectedArticleId as string, input),
     onSuccess: () => {
-      setNotice({ kind: 'success', message: 'Article saved. Approval was reset.' })
+      setNotice({ kind: 'success', message: '稿件已保存，原审核状态已重置。' })
       invalidateCurrentArticle()
     },
     onError: (error) => setNotice({ kind: 'error', message: errorMessage(error) }),
@@ -73,7 +74,7 @@ function App() {
       comment?: string
     }) => client.reviewArticle(selectedArticleId as string, { action, reviewer, comment }),
     onSuccess: (result) => {
-      setNotice({ kind: 'success', message: `Review action saved: ${result.action}.` })
+      setNotice({ kind: 'success', message: `审核动作已保存：${reviewActionLabel(result.action)}。` })
       invalidateCurrentArticle()
     },
     onError: (error) => setNotice({ kind: 'error', message: errorMessage(error) }),
@@ -85,8 +86,8 @@ function App() {
       setNotice({
         kind: result.manual_required ? 'error' : 'success',
         message: result.manual_required
-          ? result.message || 'Manual action is required in WeChat.'
-          : `WeChat draft created: ${result.draft_media_id}`,
+          ? result.message || '需要在微信公众号后台人工处理。'
+          : `微信草稿已创建：${result.draft_media_id}`,
       })
     },
     onError: (error) => setNotice({ kind: 'error', message: errorMessage(error) }),
@@ -105,8 +106,8 @@ function App() {
       setNotice({
         kind: 'success',
         message: result.publish_id
-          ? `Publish submitted: ${result.publish_id}`
-          : 'Publish workflow completed.',
+          ? `发布已提交：${result.publish_id}`
+          : '发布流程已完成。',
       })
       queryClient.invalidateQueries({ queryKey: ['jobs'] })
       invalidateCurrentArticle()
@@ -126,7 +127,7 @@ function App() {
 
   function handleCreateAutoDraft(input: AutoDraftInput) {
     if (!apiKey) {
-      setNotice({ kind: 'error', message: 'Set an API key before creating a draft.' })
+      setNotice({ kind: 'error', message: '请先填写接口密钥。' })
       return
     }
     createDraftMutation.mutate(input)
@@ -156,6 +157,8 @@ function App() {
           onDismiss={() => jobsQuery.refetch()}
         />
       )}
+
+      <OverviewStrip jobs={jobs} />
 
       <main className="dashboard-layout">
         <aside className="left-rail">
@@ -203,10 +206,81 @@ function NoticeBanner({ notice, onDismiss }: { notice: Notice; onDismiss: () => 
       <Icon aria-hidden="true" size={18} />
       <span>{notice.message}</span>
       <button type="button" onClick={onDismiss}>
-        Dismiss
+        关闭
       </button>
     </div>
   )
+}
+
+function OverviewStrip({ jobs }: { jobs: Job[] }) {
+  const activeCount = jobs.filter((job) =>
+    ['created', 'researching', 'drafting', 'reviewing', 'publishing'].includes(job.status),
+  ).length
+  const needsAttentionCount = jobs.filter((job) =>
+    ['needs_revision', 'failed'].includes(job.status),
+  ).length
+  const publishedCount = jobs.filter((job) => job.status === 'published').length
+  const latestUpdate = jobs
+    .map((job) => new Date(job.updated_at).getTime())
+    .filter((timestamp) => Number.isFinite(timestamp))
+    .sort((a, b) => b - a)[0]
+
+  return (
+    <section className="overview-strip" aria-label="任务概览">
+      <div className="overview-copy">
+        <span className="eyebrow">实时流程</span>
+        <strong>从选题到发布的内容生产线</strong>
+        <span>{latestUpdate ? `最近更新 ${formatDateTime(latestUpdate)}` : '暂无任务记录'}</span>
+      </div>
+      <div className="overview-metrics">
+        <MetricCard label="全部任务" value={jobs.length} icon={<Activity aria-hidden="true" />} />
+        <MetricCard label="进行中" value={activeCount} icon={<CheckCircle2 aria-hidden="true" />} />
+        <MetricCard
+          label="需处理"
+          value={needsAttentionCount}
+          icon={<AlertTriangle aria-hidden="true" />}
+        />
+        <MetricCard label="已发布" value={publishedCount} icon={<SendHorizontal aria-hidden="true" />} />
+      </div>
+    </section>
+  )
+}
+
+function MetricCard({
+  label,
+  value,
+  icon,
+}: {
+  label: string
+  value: number
+  icon: ReactElement
+}) {
+  return (
+    <div className="metric-card">
+      <span className="metric-icon">{icon}</span>
+      <span className="metric-value">{value}</span>
+      <span className="metric-label">{label}</span>
+    </div>
+  )
+}
+
+function formatDateTime(value: number) {
+  return new Intl.DateTimeFormat('zh-CN', {
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(new Date(value))
+}
+
+function reviewActionLabel(action: 'approve' | 'reject' | 'lock') {
+  if (action === 'approve') {
+    return '通过'
+  }
+  if (action === 'lock') {
+    return '锁定'
+  }
+  return '驳回'
 }
 
 function errorMessage(error: unknown) {
@@ -219,7 +293,7 @@ function errorMessage(error: unknown) {
   if (error instanceof Error) {
     return error.message
   }
-  return 'Request failed'
+  return '请求失败'
 }
 
 export default App

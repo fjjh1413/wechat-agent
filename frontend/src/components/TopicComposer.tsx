@@ -17,7 +17,7 @@ export function TopicComposer({ isSubmitting, onSubmit }: TopicComposerProps) {
   const [thumbMediaId, setThumbMediaId] = useState('cover-media-id')
   const [author, setAuthor] = useState('')
   const [targetAudience, setTargetAudience] = useState('公众号读者')
-  const [styleNotes, setStyleNotes] = useState('信息密度高，判断清楚，引用来源，不夸大。')
+  const [styleNotes, setStyleNotes] = useState('信息密度高，判断清晰，引用来源，不夸大。')
   const [researchMaxResults, setResearchMaxResults] = useState(5)
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -41,15 +41,15 @@ export function TopicComposer({ isSubmitting, onSubmit }: TopicComposerProps) {
     <section className="panel composer-panel" aria-labelledby="composer-title">
       <div className="panel-heading">
         <div>
-          <h2 id="composer-title">New Topic</h2>
-          <p>Create a researched draft from one topic.</p>
+          <h2 id="composer-title">新建选题</h2>
+          <p>输入主题后自动检索、去重、评分并生成草稿。</p>
         </div>
         <Search aria-hidden="true" size={20} />
       </div>
 
       <form className="composer-form" onSubmit={handleSubmit}>
         <label className="field">
-          <span>Topic</span>
+          <span>选题</span>
           <textarea
             value={topic}
             onChange={(event) => setTopic(event.target.value)}
@@ -61,11 +61,11 @@ export function TopicComposer({ isSubmitting, onSubmit }: TopicComposerProps) {
 
         <div className="form-grid">
           <label className="field">
-            <span>Model</span>
+            <span>模型</span>
             <input value={model} onChange={(event) => setModel(event.target.value)} />
           </label>
           <label className="field">
-            <span>Search</span>
+            <span>搜索源</span>
             <select
               value={provider}
               onChange={(event) => setProvider(event.target.value as ResearchProvider)}
@@ -79,14 +79,14 @@ export function TopicComposer({ isSubmitting, onSubmit }: TopicComposerProps) {
 
         <div className="form-grid">
           <label className="field">
-            <span>Thumb Media ID</span>
+            <span>封面 media_id</span>
             <input
               value={thumbMediaId}
               onChange={(event) => setThumbMediaId(event.target.value)}
             />
           </label>
           <label className="field">
-            <span>Max Sources</span>
+            <span>来源数量</span>
             <input
               type="number"
               min={1}
@@ -98,12 +98,12 @@ export function TopicComposer({ isSubmitting, onSubmit }: TopicComposerProps) {
         </div>
 
         <label className="field">
-          <span>Author</span>
+          <span>作者</span>
           <input value={author} onChange={(event) => setAuthor(event.target.value)} />
         </label>
 
         <label className="field">
-          <span>Audience</span>
+          <span>目标读者</span>
           <input
             value={targetAudience}
             onChange={(event) => setTargetAudience(event.target.value)}
@@ -111,7 +111,7 @@ export function TopicComposer({ isSubmitting, onSubmit }: TopicComposerProps) {
         </label>
 
         <label className="field">
-          <span>Style Notes</span>
+          <span>写作要求</span>
           <textarea
             value={styleNotes}
             onChange={(event) => setStyleNotes(event.target.value)}
@@ -121,7 +121,7 @@ export function TopicComposer({ isSubmitting, onSubmit }: TopicComposerProps) {
 
         <button type="submit" className="primary-button" disabled={isSubmitting}>
           <FilePlus2 aria-hidden="true" size={18} />
-          {isSubmitting ? 'Creating' : 'Create Draft'}
+          {isSubmitting ? '生成中' : '生成草稿'}
         </button>
       </form>
     </section>
