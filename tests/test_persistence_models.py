@@ -8,6 +8,8 @@ from wechat_agent.persistence.models import (
     JobStatus,
     ModelCallStatus,
     PublicationStatus,
+    QualitySeverity,
+    ReviewAction,
     WorkflowCheckpointStatus,
 )
 from wechat_agent.persistence.repositories import (
@@ -16,6 +18,8 @@ from wechat_agent.persistence.repositories import (
     JobRepository,
     ModelCallRepository,
     PublicationRepository,
+    QualityReportRepository,
+    ReviewRepository,
     WorkflowCheckpointRepository,
     can_transition_job_status,
 )
@@ -34,6 +38,8 @@ def test_metadata_defines_core_persistence_tables() -> None:
         "publications",
         "model_calls",
         "workflow_checkpoints",
+        "article_quality_reports",
+        "article_reviews",
     }.issubset(table_names)
 
 
@@ -161,9 +167,94 @@ def test_workflow_checkpoint_repository_upserts_step_payloads() -> None:
     assert [checkpoint.step for checkpoint in saved_steps] == ["draft", "research"]
 
 
+def test_quality_report_repository_persists_checker_results() -> None:
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(engine)
+
+    with Session(engine) as session:
+        article = ArticleRepository(session).create_article(
+            article=WeChatDraftArticle(
+                title="AI workflow draft",
+                content="<p>Unsupported claim</p>",
+                thumb_media_id="cover-media-id",
+            ),
+            sources=[],
+        )
+        repository = QualityReportRepository(session)
+
+        saved = repository.save_check_result(
+            article_id=article.id,
+            checker_name="fact_check",
+            score=0.2,
+            passed=False,
+            severity=QualitySeverity.BLOCKING,
+            message="claim is not supported by sources",
+            evidence={"claim": "Unsupported claim"},
+        )
+        session.commit()
+        article_id = article.id
+        saved_id = saved.id
+
+    with Session(engine) as session:
+        loaded = QualityReportRepository(session).list_for_article(article_id)
+
+    assert saved_id
+    assert len(loaded) == 1
+    assert loaded[0].checker_name == "fact_check"
+    assert loaded[0].severity == QualitySeverity.BLOCKING
+    assert loaded[0].evidence == {"claim": "Unsupported claim"}
+
+
+def test_review_repository_records_approval_lock_and_rejection() -> None:
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(engine)
+
+    with Session(engine) as session:
+        job = JobRepository(session).create_job(topic="AI workflow")
+        article = ArticleRepository(session).create_article(
+            article=WeChatDraftArticle(
+                title="AI workflow draft",
+                content="<p>Draft body</p>",
+                thumb_media_id="cover-media-id",
+            ),
+            sources=[],
+            job_id=job.id,
+        )
+        reviews = ReviewRepository(session)
+
+        approval = reviews.record_action(
+            article_id=article.id,
+            action=ReviewAction.APPROVE,
+            reviewer="editor@example.com",
+            comment="Looks good",
+            content_hash="hash-1",
+        )
+        lock = reviews.record_action(
+            article_id=article.id,
+            action=ReviewAction.LOCK,
+            reviewer="editor@example.com",
+            comment=None,
+            content_hash="hash-1",
+        )
+        session.commit()
+        article_id = article.id
+        approval_id = approval.id
+        lock_id = lock.id
+
+    with Session(engine) as session:
+        loaded = ReviewRepository(session).list_for_article(article_id)
+
+    assert approval_id
+    assert lock_id
+    assert [record.action for record in loaded] == [ReviewAction.APPROVE, ReviewAction.LOCK]
+    assert loaded[-1].content_hash == "hash-1"
+
+
 def test_job_status_transition_rules_allow_expected_workflow() -> None:
     assert can_transition_job_status(JobStatus.CREATED, JobStatus.RESEARCHING)
     assert can_transition_job_status(JobStatus.RESEARCHING, JobStatus.DRAFTING)
+    assert can_transition_job_status(JobStatus.DRAFTING, JobStatus.NEEDS_REVISION)
+    assert can_transition_job_status(JobStatus.NEEDS_REVISION, JobStatus.DRAFTING)
     assert can_transition_job_status(JobStatus.DRAFTING, JobStatus.REVIEWING)
     assert can_transition_job_status(JobStatus.REVIEWING, JobStatus.APPROVED)
     assert can_transition_job_status(JobStatus.APPROVED, JobStatus.PUBLISHING)

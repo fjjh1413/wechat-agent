@@ -30,11 +30,28 @@ class JobStatusValue(StrEnum):
     CREATED = "created"
     RESEARCHING = "researching"
     DRAFTING = "drafting"
+    NEEDS_REVISION = "needs_revision"
     REVIEWING = "reviewing"
     APPROVED = "approved"
     PUBLISHING = "publishing"
     PUBLISHED = "published"
     FAILED = "failed"
+
+
+class ArticleStatusValue(StrEnum):
+    DRAFT = "draft"
+    NEEDS_REVISION = "needs_revision"
+    IN_REVIEW = "in_review"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    LOCKED = "locked"
+    PUBLISHED = "published"
+
+
+class ArticleReviewActionValue(StrEnum):
+    APPROVE = "approve"
+    REJECT = "reject"
+    LOCK = "lock"
 
 
 class JobCreateRequest(BaseModel):
@@ -63,6 +80,39 @@ class JobStatusUpdateRequest(BaseModel):
 
     status: JobStatusValue
     error_message: str | None = Field(default=None, max_length=4000)
+
+
+class ArticleReviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    action: ArticleReviewActionValue
+    reviewer: str = Field(min_length=1, max_length=160)
+    comment: str | None = Field(default=None, max_length=4000)
+
+
+class ArticleReviewResponse(BaseModel):
+    article_id: str
+    action: ArticleReviewActionValue
+    article_status: ArticleStatusValue
+    content_hash: str
+
+
+class ArticleUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    title: str | None = Field(default=None, min_length=1, max_length=128)
+    content: str | None = Field(default=None, min_length=1)
+    thumb_media_id: str | None = Field(default=None, min_length=1, max_length=255)
+    author: str | None = Field(default=None, max_length=64)
+    digest: str | None = Field(default=None, max_length=120)
+    reviewer: str = Field(min_length=1, max_length=160)
+    comment: str | None = Field(default=None, max_length=4000)
+
+
+class ArticleUpdateResponse(BaseModel):
+    article_id: str
+    article_status: ArticleStatusValue
+    content_hash: str
 
 
 class JobResponse(BaseModel):

@@ -78,6 +78,9 @@ async def create_draft(
 - Unit tests for Markdown/HTML media formatting, body image upload replacement, cover thumb upload,
   and complete draft payload generation.
 - Unit tests for the WeChat publisher's publish-time media preparation before `draft/add`.
+- Unit tests for quality gates: fact support, citation coverage, similarity risk, and platform-risk
+  terms.
+- Unit tests for review audit records, approval, rejection, editing, locking, and publish gates.
 - Unit tests for persistence models and repository round trips.
 - Unit tests for job status transition rules and paginated repository listing.
 - Unit tests for structured article generation with a fake LLM client.
@@ -112,6 +115,10 @@ async def create_draft(
 - The API can create, list, retrieve, and advance persisted jobs.
 - The API can run a job through the LangGraph workflow:
   `research -> draft -> quality_check -> review -> publish`.
+- The quality node persists checker evidence and moves failing content to `needs_revision` instead
+  of publishing or marking the workflow as a system failure.
+- Articles must be approved and locked against the current content hash before the workflow can
+  publish them.
 - The API can accept only a topic, automatically search sources, deduplicate and score them,
   draft an article, persist the result, and return the draft with its source list.
 - Failed or interrupted workflow runs can reuse saved step checkpoints on retry when the run input

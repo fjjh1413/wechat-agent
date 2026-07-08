@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from wechat_agent.agent.draft_generator import ArticleGenerationError
+from wechat_agent.agent.quality import ArticleQualityReport, CompositeArticleQualityChecker
 from wechat_agent.domain import (
     ArticleDraftRequest,
     JobRunRequest,
@@ -19,10 +20,14 @@ from wechat_agent.domain import (
     WeChatDraftArticle,
 )
 from wechat_agent.persistence.models import (
+    ArticleRecord,
+    ArticleStatus,
     JobRecord,
     JobStatus,
     PublicationRecord,
     PublicationStatus,
+    QualitySeverity,
+    ReviewAction,
     WorkflowCheckpointStatus,
 )
 from wechat_agent.persistence.repositories import (
@@ -30,6 +35,8 @@ from wechat_agent.persistence.repositories import (
     InvalidJobStatusTransition,
     JobRepository,
     PublicationRepository,
+    QualityReportRepository,
+    ReviewRepository,
     WorkflowCheckpointRepository,
     can_transition_job_status,
 )
@@ -45,14 +52,6 @@ class WorkflowStep(StrEnum):
     QUALITY_CHECK = "quality_check"
     REVIEW = "review"
     PUBLISH = "publish"
-
-
-class ArticleQualityReport(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    passed: bool
-    score: float = Field(ge=0.0, le=1.0)
-    issues: list[str] = Field(default_factory=list)
 
 
 class ArticleWorkflowState(BaseModel):
@@ -102,23 +101,6 @@ class WorkflowQualityChecker(Protocol):
     ) -> ArticleQualityReport: ...
 
 
-class DefaultArticleQualityChecker:
-    async def check(
-        self,
-        *,
-        article: WeChatDraftArticle,
-        sources: list[SourceDocument],
-    ) -> ArticleQualityReport:
-        del sources
-        issues: list[str] = []
-        if len(article.title.strip()) < 4:
-            issues.append("title is too short")
-        if not article.content.strip():
-            issues.append("content is empty")
-        score = 1.0 if not issues else 0.5
-        return ArticleQualityReport(passed=not issues, score=score, issues=issues)
-
-
 @dataclass(frozen=True)
 class PublicationSubmission:
     draft_media_id: str
@@ -151,6 +133,7 @@ RESUMABLE_JOB_STATUSES = frozenset(
         JobStatus.CREATED,
         JobStatus.RESEARCHING,
         JobStatus.DRAFTING,
+        JobStatus.NEEDS_REVISION,
         JobStatus.REVIEWING,
         JobStatus.APPROVED,
         JobStatus.PUBLISHING,
@@ -161,6 +144,7 @@ JOB_STATUS_RANK: dict[JobStatus, int] = {
     JobStatus.CREATED: 0,
     JobStatus.RESEARCHING: 1,
     JobStatus.DRAFTING: 2,
+    JobStatus.NEEDS_REVISION: 2,
     JobStatus.REVIEWING: 3,
     JobStatus.APPROVED: 4,
     JobStatus.PUBLISHING: 5,
@@ -202,7 +186,7 @@ class ArticleWorkflowRunner:
         self.session = session
         self.research_service = research_service
         self.article_generator = article_generator
-        self.quality_checker = quality_checker or DefaultArticleQualityChecker()
+        self.quality_checker = quality_checker or CompositeArticleQualityChecker()
         self.default_model = default_model
         self.default_search_provider = default_search_provider
         self.default_author = default_author
@@ -211,6 +195,8 @@ class ArticleWorkflowRunner:
         self.jobs = JobRepository(session)
         self.articles = ArticleRepository(session)
         self.publications = PublicationRepository(session)
+        self.quality_reports = QualityReportRepository(session)
+        self.reviews = ReviewRepository(session)
         self.checkpoints = WorkflowCheckpointRepository(session)
         self.graph = self._build_graph()
 
@@ -231,9 +217,7 @@ class ArticleWorkflowRunner:
             author=author,
             request=request,
         )
-        if request.publish and self.human_review_required and not request.human_reviewed:
-            raise JobWorkflowConflictError("human_reviewed=true is required before publishing")
-        if job.status == JobStatus.FAILED:
+        if job.status in {JobStatus.FAILED, JobStatus.NEEDS_REVISION}:
             self.jobs.set_status(job.id, JobStatus.CREATED, error_message=None)
 
         try:
@@ -281,7 +265,14 @@ class ArticleWorkflowRunner:
         graph.add_edge(START, WorkflowStep.RESEARCH.value)
         graph.add_edge(WorkflowStep.RESEARCH.value, WorkflowStep.DRAFT.value)
         graph.add_edge(WorkflowStep.DRAFT.value, WorkflowStep.QUALITY_CHECK.value)
-        graph.add_edge(WorkflowStep.QUALITY_CHECK.value, WorkflowStep.REVIEW.value)
+        graph.add_conditional_edges(
+            WorkflowStep.QUALITY_CHECK.value,
+            _route_after_quality_check,
+            {
+                WorkflowStep.REVIEW.value: WorkflowStep.REVIEW.value,
+                END: END,
+            },
+        )
         graph.add_edge(WorkflowStep.REVIEW.value, WorkflowStep.PUBLISH.value)
         graph.add_edge(WorkflowStep.PUBLISH.value, END)
         return graph.compile()
@@ -369,16 +360,28 @@ class ArticleWorkflowRunner:
                 article=state["article"],
                 sources=state.get("sources", []),
             )
-            if not report.passed:
-                raise WorkflowQualityError("; ".join(report.issues) or "quality check failed")
+            self._save_quality_report(
+                article_id=state["article_id"],
+                report=report,
+            )
+            payload = {
+                "run_signature": state["run_signature"],
+                **report.model_dump(mode="json"),
+            }
             self.checkpoints.save_completed(
                 job_id=state["job_id"],
                 step=step.value,
-                payload={
-                    "run_signature": state["run_signature"],
-                    **report.model_dump(mode="json"),
-                },
+                payload=payload,
             )
+            if not report.passed:
+                self.articles.set_status(state["article_id"], ArticleStatus.NEEDS_REVISION)
+                self.jobs.set_status(
+                    state["job_id"],
+                    JobStatus.NEEDS_REVISION,
+                    error_message=report.needs_revision_reason or "quality check failed",
+                )
+                self.session.commit()
+                return {"quality_report": report}
             self.session.commit()
             return {"quality_report": report}
         except Exception as exc:
@@ -393,6 +396,7 @@ class ArticleWorkflowRunner:
 
         try:
             self._ensure_job_status(state["job_id"], JobStatus.REVIEWING)
+            self.articles.set_status(state["article_id"], ArticleStatus.IN_REVIEW)
             request = state["request"]
             completed_payload = {
                 "run_signature": state["run_signature"],
@@ -413,7 +417,7 @@ class ArticleWorkflowRunner:
     async def _publish_node(self, state: ArticleWorkflowGraphState) -> dict[str, Any]:
         step = WorkflowStep.PUBLISH
         payload = self._get_completed_payload(state["job_id"], step, state["run_signature"])
-        if payload is not None:
+        if payload is not None and not (payload.get("skipped") and state["request"].publish):
             return {
                 "draft_media_id": payload.get("draft_media_id"),
                 "publish_id": payload.get("publish_id"),
@@ -544,7 +548,14 @@ class ArticleWorkflowRunner:
         if self.publisher is None:
             raise WorkflowConfigurationError("WeChat publisher is not configured")
 
-        approved_job = self._ensure_job_status(job_id, JobStatus.APPROVED)
+        approved_job = self.jobs.get_job(job_id)
+        if approved_job is None:
+            raise JobWorkflowNotFoundError(f"Job not found: {job_id}")
+        article_record = self.articles.get_article(article_id)
+        if not _is_article_approved_and_locked(article_record, self.reviews):
+            raise JobWorkflowConflictError("Article must be approved and locked before publishing")
+        if approved_job.status != JobStatus.APPROVED:
+            raise JobWorkflowConflictError("Job must be approved before publishing")
         publishing_job = self._ensure_job_status(approved_job.id, JobStatus.PUBLISHING)
 
         submission = await self.publisher.publish(article)
@@ -556,6 +567,19 @@ class ArticleWorkflowRunner:
             raw_response={"publish_id": submission.publish_id},
         )
         return PublicationWorkflowResult(job=publishing_job, publication=publication)
+
+    def _save_quality_report(self, *, article_id: str, report: ArticleQualityReport) -> None:
+        self.quality_reports.delete_for_article(article_id)
+        for check in report.checks:
+            self.quality_reports.save_check_result(
+                article_id=article_id,
+                checker_name=check.checker_name,
+                score=check.score,
+                passed=check.passed,
+                severity=QualitySeverity(check.severity),
+                message=check.message,
+                evidence=dict(check.evidence),
+            )
 
 
 def _sources_from_payload(payload: dict[str, Any]) -> list[SourceDocument]:
@@ -582,6 +606,40 @@ def _without_metadata(payload: dict[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in payload.items() if key != "run_signature"}
 
 
+def _route_after_quality_check(state: ArticleWorkflowGraphState) -> str:
+    report = state.get("quality_report")
+    if report is not None and not report.passed:
+        return END
+    return WorkflowStep.REVIEW.value
+
+
+def compute_article_content_hash(article: ArticleRecord) -> str:
+    payload = {
+        "title": article.title,
+        "content": article.content,
+        "thumb_media_id": article.thumb_media_id,
+        "author": article.author,
+        "digest": article.digest,
+        "content_source_url": article.content_source_url,
+    }
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _is_article_approved_and_locked(
+    article: ArticleRecord | None,
+    reviews: ReviewRepository,
+) -> bool:
+    if article is None or article.status != ArticleStatus.LOCKED:
+        return False
+    content_hash = compute_article_content_hash(article)
+    approval = reviews.latest_action(article_id=article.id, action=ReviewAction.APPROVE)
+    lock = reviews.latest_action(article_id=article.id, action=ReviewAction.LOCK)
+    if approval is None or lock is None:
+        return False
+    return approval.content_hash == content_hash and lock.content_hash == content_hash
+
+
 def _to_research_provider(provider: str) -> ResearchProviderName:
     if provider in SUPPORTED_RESEARCH_PROVIDERS:
         return provider
@@ -599,7 +657,10 @@ def _build_run_signature(
         "topic": topic,
         "model": model,
         "author": author,
-        "request": request.model_dump(mode="json"),
+        "request": request.model_dump(
+            mode="json",
+            exclude={"publish", "human_reviewed"},
+        ),
     }
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()

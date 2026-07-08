@@ -10,6 +10,7 @@ from wechat_agent.agent.workflow import (
     ArticleWorkflowRunner,
     JobWorkflowConflictError,
     PublicationSubmission,
+    compute_article_content_hash,
 )
 from wechat_agent.domain import (
     ArticleDraftRequest,
@@ -19,10 +20,11 @@ from wechat_agent.domain import (
     SourceDocument,
     WeChatDraftArticle,
 )
-from wechat_agent.persistence.models import Base, JobStatus, PublicationStatus
+from wechat_agent.persistence.models import ArticleStatus, Base, JobStatus, ReviewAction
 from wechat_agent.persistence.repositories import (
     ArticleRepository,
     JobRepository,
+    ReviewRepository,
     WorkflowCheckpointRepository,
 )
 from wechat_agent.wechat.media_pipeline import MediaPipelineError
@@ -75,6 +77,34 @@ class FakeQualityChecker:
         del sources
         self.calls.append(article)
         return ArticleQualityReport(passed=True, score=0.94, issues=[])
+
+
+class FailingQualityChecker(FakeQualityChecker):
+    async def check(
+        self,
+        *,
+        article: WeChatDraftArticle,
+        sources: list[SourceDocument],
+    ) -> ArticleQualityReport:
+        del sources
+        self.calls.append(article)
+        return ArticleQualityReport(
+            passed=False,
+            score=0.24,
+            issues=["claim is not supported by sources"],
+            blocking_issues=["claim is not supported by sources"],
+            needs_revision_reason="claim is not supported by sources",
+            checks=[
+                {
+                    "checker_name": "fact_check",
+                    "score": 0.24,
+                    "passed": False,
+                    "severity": "blocking",
+                    "message": "claim is not supported by sources",
+                    "evidence": {"claim": "unsupported"},
+                }
+            ],
+        )
 
 
 class FailingArticleGenerator(FakeArticleGenerator):
@@ -149,7 +179,7 @@ def test_workflow_runner_researches_drafts_persists_article_and_advances_job() -
     assert saved_job.status == JobStatus.REVIEWING
 
 
-def test_workflow_runner_can_publish_after_explicit_human_review() -> None:
+def test_workflow_runner_rejects_publish_with_human_review_flag_only() -> None:
     engine = create_engine("sqlite+pysqlite:///:memory:")
     Base.metadata.create_all(engine)
     fake_publisher = FakePublisher()
@@ -166,35 +196,69 @@ def test_workflow_runner_can_publish_after_explicit_human_review() -> None:
             publisher=fake_publisher,
         )
 
+        with pytest.raises(JobWorkflowConflictError, match="approved and locked"):
+            asyncio.run(
+                runner.run_job(
+                    job.id,
+                    JobRunRequest(
+                        thumb_media_id="cover-media-id",
+                        publish=True,
+                        human_reviewed=True,
+                    ),
+                )
+            )
+
+    assert fake_publisher.calls == []
+
+
+def test_workflow_runner_routes_failed_quality_to_needs_revision() -> None:
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    fake_quality = FailingQualityChecker()
+
+    with Session(engine) as session:
+        job = JobRepository(session).create_job(topic="AI workflow")
+        runner = ArticleWorkflowRunner(
+            session=session,
+            research_service=FakeResearchService(),
+            article_generator=FakeArticleGenerator(),
+            quality_checker=fake_quality,
+            default_model="openai/gpt-5-mini",
+            default_search_provider="tavily",
+        )
+
         result = asyncio.run(
             runner.run_job(
                 job.id,
-                JobRunRequest(
-                    thumb_media_id="cover-media-id",
-                    publish=True,
-                    human_reviewed=True,
-                ),
+                JobRunRequest(thumb_media_id="cover-media-id"),
             )
         )
+        article = ArticleRepository(session).get_article(result.article_id)
+        checkpoints = {
+            checkpoint.step: checkpoint.payload
+            for checkpoint in WorkflowCheckpointRepository(session).list_checkpoints(job.id)
+        }
+        quality_records = []
+        article_status = None
+        quality_checker_name = None
+        if article is not None:
+            quality_records = article.quality_reports
+            article_status = article.status
+            quality_checker_name = (
+                quality_records[0].checker_name if quality_records else None
+            )
         result_status = result.job.status
-        result_draft_media_id = result.draft_media_id
-        result_publish_id = result.publish_id
         session.commit()
 
-        article = ArticleRepository(session).get_article(result.article_id)
-        assert article is not None
-        publication = article.publications[0]
-        publication_status = publication.status
-        publication_draft_media_id = publication.draft_media_id
-        publication_publish_id = publication.publish_id
-
-    assert result_status == JobStatus.PUBLISHING
-    assert result_draft_media_id == "draft-media-id"
-    assert result_publish_id == "publish-id"
-    assert publication_status == PublicationStatus.SUBMITTED
-    assert publication_draft_media_id == "draft-media-id"
-    assert publication_publish_id == "publish-id"
-    assert fake_publisher.calls[0].title == "AI workflow: generated"
+    assert result_status == JobStatus.NEEDS_REVISION
+    assert article is not None
+    assert article_status == ArticleStatus.NEEDS_REVISION
+    assert checkpoints["quality_check"]["passed"] is False
+    assert checkpoints["quality_check"]["needs_revision_reason"] == (
+        "claim is not supported by sources"
+    )
+    assert len(quality_records) == 1
+    assert quality_checker_name == "fact_check"
 
 
 def test_langgraph_workflow_persists_each_step_with_fake_providers() -> None:
@@ -224,8 +288,6 @@ def test_langgraph_workflow_persists_each_step_with_fake_providers() -> None:
                 JobRunRequest(
                     thumb_media_id="cover-media-id",
                     research_queries=["AI workflow latest"],
-                    publish=True,
-                    human_reviewed=True,
                 ),
             )
         )
@@ -235,17 +297,103 @@ def test_langgraph_workflow_persists_each_step_with_fake_providers() -> None:
         checkpoints = {checkpoint.step: checkpoint.payload for checkpoint in checkpoint_records}
         session.commit()
 
-    assert result_status == JobStatus.PUBLISHING
+    assert result_status == JobStatus.REVIEWING
     assert list(checkpoints) == ["draft", "publish", "quality_check", "research", "review"]
     assert checkpoints["research"]["source_count"] == 1
     assert checkpoints["draft"]["article_id"] == result_article_id
     assert checkpoints["quality_check"]["passed"] is True
-    assert checkpoints["review"]["human_reviewed"] is True
-    assert checkpoints["publish"]["publish_id"] == "publish-id"
+    assert checkpoints["review"]["human_reviewed"] is False
+    assert checkpoints["publish"]["skipped"] is True
     assert len(fake_research.calls) == 1
     assert len(fake_generator.calls) == 1
     assert len(fake_quality.calls) == 1
+    assert len(fake_publisher.calls) == 0
+
+
+def test_workflow_runner_publishes_only_approved_locked_article() -> None:
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    fake_publisher = FakePublisher()
+
+    with Session(engine) as session:
+        job = JobRepository(session).create_job(topic="AI workflow")
+        runner = ArticleWorkflowRunner(
+            session=session,
+            research_service=FakeResearchService(),
+            article_generator=FakeArticleGenerator(),
+            default_model="openai/gpt-5-mini",
+            default_search_provider="tavily",
+            human_review_required=True,
+            publisher=fake_publisher,
+        )
+        draft_request = JobRunRequest(thumb_media_id="cover-media-id")
+
+        draft_result = asyncio.run(runner.run_job(job.id, draft_request))
+        article = ArticleRepository(session).get_article(draft_result.article_id)
+        assert article is not None
+        content_hash = compute_article_content_hash(article)
+        ReviewRepository(session).record_action(
+            article_id=article.id,
+            action=ReviewAction.APPROVE,
+            reviewer="editor@example.com",
+            comment="Approved",
+            content_hash=content_hash,
+        )
+        ReviewRepository(session).record_action(
+            article_id=article.id,
+            action=ReviewAction.LOCK,
+            reviewer="editor@example.com",
+            comment=None,
+            content_hash=content_hash,
+        )
+        article.status = ArticleStatus.LOCKED
+        JobRepository(session).set_status(job.id, JobStatus.APPROVED)
+        session.commit()
+
+        result = asyncio.run(
+            runner.run_job(
+                job.id,
+                draft_request.model_copy(update={"publish": True}),
+            )
+        )
+        result_status = result.job.status
+        result_draft_media_id = result.draft_media_id
+        result_publish_id = result.publish_id
+
+    assert result_status == JobStatus.PUBLISHING
+    assert result_draft_media_id == "draft-media-id"
+    assert result_publish_id == "publish-id"
     assert len(fake_publisher.calls) == 1
+
+
+def test_workflow_runner_blocks_publish_for_unlocked_article() -> None:
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    fake_publisher = FakePublisher()
+
+    with Session(engine) as session:
+        job = JobRepository(session).create_job(topic="AI workflow")
+        runner = ArticleWorkflowRunner(
+            session=session,
+            research_service=FakeResearchService(),
+            article_generator=FakeArticleGenerator(),
+            default_model="openai/gpt-5-mini",
+            default_search_provider="tavily",
+            human_review_required=True,
+            publisher=fake_publisher,
+        )
+        draft_request = JobRunRequest(thumb_media_id="cover-media-id")
+        asyncio.run(runner.run_job(job.id, draft_request))
+
+        with pytest.raises(JobWorkflowConflictError, match="approved and locked"):
+            asyncio.run(
+                runner.run_job(
+                    job.id,
+                    draft_request.model_copy(update={"publish": True}),
+                )
+            )
+
+    assert fake_publisher.calls == []
 
 
 def test_langgraph_workflow_recovers_from_saved_research_checkpoint() -> None:
@@ -423,20 +571,40 @@ def test_workflow_runner_marks_job_failed_when_media_preparation_fails() -> None
             publisher=fake_publisher,
         )
 
+        draft_request = JobRunRequest(thumb_media_id="cover-media-id")
+        draft_result = asyncio.run(runner.run_job(job.id, draft_request))
+        article = ArticleRepository(session).get_article(draft_result.article_id)
+        assert article is not None
+        content_hash = compute_article_content_hash(article)
+        ReviewRepository(session).record_action(
+            article_id=article.id,
+            action=ReviewAction.APPROVE,
+            reviewer="editor@example.com",
+            comment="Approved",
+            content_hash=content_hash,
+        )
+        ReviewRepository(session).record_action(
+            article_id=article.id,
+            action=ReviewAction.LOCK,
+            reviewer="editor@example.com",
+            comment=None,
+            content_hash=content_hash,
+        )
+        article.status = ArticleStatus.LOCKED
+        JobRepository(session).set_status(job.id, JobStatus.APPROVED)
+        session.commit()
+
         with pytest.raises(MediaPipelineError, match="missing.png"):
             asyncio.run(
                 runner.run_job(
                     job.id,
-                    JobRunRequest(
-                        thumb_media_id="cover-media-id",
-                        publish=True,
-                        human_reviewed=True,
-                    ),
+                    draft_request.model_copy(update={"publish": True}),
                 )
             )
         saved_job = JobRepository(session).get_job(job.id)
+        saved_status = saved_job.status if saved_job is not None else None
+        saved_error = saved_job.error_message if saved_job is not None else None
 
-    assert saved_job is not None
-    assert saved_job.status == JobStatus.FAILED
-    assert saved_job.error_message == "Article body image does not exist: missing.png"
+    assert saved_status == JobStatus.FAILED
+    assert saved_error == "Article body image does not exist: missing.png"
     assert len(fake_publisher.calls) == 1

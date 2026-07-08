@@ -8,6 +8,7 @@ The first implementation slice focuses on the official WeChat API path:
 - Persist jobs, articles, sources, publication records, and model calls with SQLAlchemy.
 - Retrieve research sources through Tavily, Firecrawl, or Exa.
 - Generate structured WeChat article drafts with a switchable model client.
+- Run deterministic quality gates for fact support, citation coverage, similarity, and platform risk.
 - Build WeChat draft payloads.
 - Prepare article HTML, body images, and cover thumbs before WeChat draft submission.
 - Request `access_token`, create drafts, submit drafts for publishing, and poll publish status.
@@ -46,13 +47,16 @@ python -m celery -A wechat_agent.worker.celery_app:celery_app worker --loglevel=
 
 ## Safety Defaults
 
-Publishing is blocked unless `human_reviewed=true` when `HUMAN_REVIEW_REQUIRED=true`.
+Publishing through the workflow is blocked unless the persisted article is both `approved` and
+`locked`. The legacy `human_reviewed` request flag is not treated as approval. Direct
+`POST /wechat/drafts` can create a WeChat draft, but it cannot publish.
 Keep `WECHAT_APP_ID` and `WECHAT_APP_SECRET` in `.env` or a secret manager.
 
 ## Manage Jobs
 
 `POST /jobs` creates a persisted workflow job. Jobs start in `created` and move through
 `researching`, `drafting`, `reviewing`, `approved`, `publishing`, then `published`.
+Quality failures move the job to `needs_revision`.
 Jobs can also move to `failed` from any non-terminal state.
 
 ```powershell
@@ -117,7 +121,8 @@ The workflow is a LangGraph state graph:
 `workflow_checkpoints` record with its intermediate payload and run signature, so rerunning a failed
 or interrupted job with the same input can reuse completed steps instead of calling the same provider
 again. Without `publish=true`, the publish node records a skipped checkpoint and leaves the job in
-`reviewing` for human approval.
+`reviewing` for human approval. If quality checks fail, the workflow records checker evidence and
+stops at `needs_revision` instead of continuing to review or publish.
 
 Queue the same workflow for background execution:
 
@@ -133,9 +138,33 @@ Invoke-RestMethod -Method Post `
 ```
 
 The response returns a Celery `task_id` immediately with `202 Accepted`. The worker uses Redis
-for the broker and result backend by default. To publish in the background, include
-`"publish": true` and `"human_reviewed": true`; publishing remains blocked without explicit review
-when `HUMAN_REVIEW_REQUIRED=true`.
+for the broker and result backend by default.
+
+## Review And Lock
+
+Approve, reject, edit, and lock actions are persisted in `article_reviews` with a content hash.
+Publishing requires the latest approval and lock to match the current article content.
+
+```powershell
+Invoke-RestMethod -Method Post `
+  -Uri "http://127.0.0.1:8000/articles/{article_id}/reviews" `
+  -ContentType "application/json" `
+  -Body '{"action":"approve","reviewer":"editor@example.com","comment":"Ready"}'
+
+Invoke-RestMethod -Method Post `
+  -Uri "http://127.0.0.1:8000/articles/{article_id}/reviews" `
+  -ContentType "application/json" `
+  -Body '{"action":"lock","reviewer":"editor@example.com"}'
+```
+
+Editing a reviewed article resets it to `needs_revision` and invalidates the previous approval:
+
+```powershell
+Invoke-RestMethod -Method Patch `
+  -Uri "http://127.0.0.1:8000/articles/{article_id}" `
+  -ContentType "application/json" `
+  -Body '{"content":"<p>Edited body</p>","reviewer":"writer@example.com"}'
+```
 
 ## Generate An Article Draft
 

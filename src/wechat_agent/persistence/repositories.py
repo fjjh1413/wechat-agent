@@ -5,13 +5,18 @@ from sqlalchemy.orm import Session, selectinload
 
 from wechat_agent.domain import SourceDocument, WeChatDraftArticle
 from wechat_agent.persistence.models import (
+    ArticleQualityReportRecord,
     ArticleRecord,
+    ArticleReviewRecord,
+    ArticleStatus,
     JobRecord,
     JobStatus,
     ModelCallRecord,
     ModelCallStatus,
     PublicationRecord,
     PublicationStatus,
+    QualitySeverity,
+    ReviewAction,
     SourceRecord,
     WorkflowCheckpointRecord,
     WorkflowCheckpointStatus,
@@ -29,9 +34,16 @@ ALLOWED_JOB_STATUS_TRANSITIONS: dict[JobStatus, frozenset[JobStatus]] = {
         }
     ),
     JobStatus.RESEARCHING: frozenset({JobStatus.DRAFTING, JobStatus.FAILED}),
-    JobStatus.DRAFTING: frozenset({JobStatus.REVIEWING, JobStatus.FAILED}),
-    JobStatus.REVIEWING: frozenset({JobStatus.APPROVED, JobStatus.DRAFTING, JobStatus.FAILED}),
-    JobStatus.APPROVED: frozenset({JobStatus.PUBLISHING, JobStatus.FAILED}),
+    JobStatus.DRAFTING: frozenset(
+        {JobStatus.NEEDS_REVISION, JobStatus.REVIEWING, JobStatus.FAILED}
+    ),
+    JobStatus.NEEDS_REVISION: frozenset({JobStatus.DRAFTING, JobStatus.FAILED}),
+    JobStatus.REVIEWING: frozenset(
+        {JobStatus.APPROVED, JobStatus.NEEDS_REVISION, JobStatus.DRAFTING, JobStatus.FAILED}
+    ),
+    JobStatus.APPROVED: frozenset(
+        {JobStatus.NEEDS_REVISION, JobStatus.PUBLISHING, JobStatus.FAILED}
+    ),
     JobStatus.PUBLISHING: frozenset({JobStatus.PUBLISHED, JobStatus.FAILED}),
     JobStatus.PUBLISHED: frozenset(),
     JobStatus.FAILED: frozenset(),
@@ -191,7 +203,139 @@ class ArticleRepository:
             .options(
                 selectinload(ArticleRecord.publications),
                 selectinload(ArticleRecord.sources),
+                selectinload(ArticleRecord.quality_reports),
+                selectinload(ArticleRecord.reviews),
             )
+        )
+        return self.session.scalars(statement).first()
+
+    def set_status(self, article_id: str, status: ArticleStatus) -> ArticleRecord | None:
+        record = self.session.get(ArticleRecord, article_id)
+        if record is None:
+            return None
+        record.status = status
+        self.session.flush()
+        return record
+
+    def update_article(
+        self,
+        article_id: str,
+        *,
+        title: str | None = None,
+        content: str | None = None,
+        thumb_media_id: str | None = None,
+        author: str | None = None,
+        digest: str | None = None,
+        status: ArticleStatus | None = None,
+    ) -> ArticleRecord | None:
+        record = self.session.get(ArticleRecord, article_id)
+        if record is None:
+            return None
+        if title is not None:
+            record.title = title
+        if content is not None:
+            record.content = content
+        if thumb_media_id is not None:
+            record.thumb_media_id = thumb_media_id
+        if author is not None:
+            record.author = author
+        if digest is not None:
+            record.digest = digest
+        if status is not None:
+            record.status = status
+        self.session.flush()
+        return record
+
+
+class QualityReportRepository:
+    def __init__(self, session: Session) -> None:
+        self.session = session
+
+    def save_check_result(
+        self,
+        *,
+        article_id: str,
+        checker_name: str,
+        score: float,
+        passed: bool,
+        severity: QualitySeverity,
+        message: str,
+        evidence: dict[str, Any] | None = None,
+    ) -> ArticleQualityReportRecord:
+        record = ArticleQualityReportRecord(
+            article_id=article_id,
+            checker_name=checker_name,
+            score=score,
+            passed=passed,
+            severity=severity,
+            message=message,
+            evidence=evidence or {},
+        )
+        self.session.add(record)
+        self.session.flush()
+        return record
+
+    def delete_for_article(self, article_id: str) -> None:
+        records = self.list_for_article(article_id)
+        for record in records:
+            self.session.delete(record)
+        self.session.flush()
+
+    def list_for_article(self, article_id: str) -> list[ArticleQualityReportRecord]:
+        statement = (
+            select(ArticleQualityReportRecord)
+            .where(ArticleQualityReportRecord.article_id == article_id)
+            .order_by(ArticleQualityReportRecord.created_at.asc())
+        )
+        return list(self.session.scalars(statement).all())
+
+
+class ReviewRepository:
+    def __init__(self, session: Session) -> None:
+        self.session = session
+
+    def record_action(
+        self,
+        *,
+        article_id: str,
+        action: ReviewAction,
+        reviewer: str,
+        comment: str | None,
+        content_hash: str,
+    ) -> ArticleReviewRecord:
+        record = ArticleReviewRecord(
+            article_id=article_id,
+            action=action,
+            reviewer=reviewer,
+            comment=comment,
+            content_hash=content_hash,
+        )
+        self.session.add(record)
+        self.session.flush()
+        return record
+
+    def list_for_article(self, article_id: str) -> list[ArticleReviewRecord]:
+        statement = (
+            select(ArticleReviewRecord)
+            .where(ArticleReviewRecord.article_id == article_id)
+            .order_by(ArticleReviewRecord.created_at.asc())
+        )
+        return list(self.session.scalars(statement).all())
+
+    def latest_action(
+        self,
+        *,
+        article_id: str,
+        action: ReviewAction | None = None,
+    ) -> ArticleReviewRecord | None:
+        filters = [ArticleReviewRecord.article_id == article_id]
+        if action is not None:
+            filters.append(ArticleReviewRecord.action == action)
+        statement = (
+            select(ArticleReviewRecord)
+            .where(*filters)
+            .order_by(ArticleReviewRecord.created_at.desc())
+            .limit(1)
         )
         return self.session.scalars(statement).first()
 

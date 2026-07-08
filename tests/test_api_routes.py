@@ -33,7 +33,7 @@ def test_health_route_returns_ok() -> None:
     assert response.json() == {"status": "ok"}
 
 
-def test_create_draft_blocks_publish_without_human_review() -> None:
+def test_create_draft_blocks_direct_publish_without_workflow_approval() -> None:
     client = TestClient(create_app())
 
     response = client.post(
@@ -50,7 +50,9 @@ def test_create_draft_blocks_publish_without_human_review() -> None:
     )
 
     assert response.status_code == 409
-    assert response.json()["detail"] == "human_reviewed=true is required before publishing"
+    assert response.json()["detail"] == (
+        "Publishing requires an approved and locked workflow article"
+    )
 
 
 def test_create_draft_uses_configured_wechat_publisher(
@@ -81,10 +83,44 @@ def test_create_draft_uses_configured_wechat_publisher(
         },
     )
 
+    assert response.status_code == 409
+    assert response.json()["detail"] == (
+        "Publishing requires an approved and locked workflow article"
+    )
+    assert fake_publisher.calls == []
+
+
+def test_create_draft_uses_configured_wechat_publisher_for_draft_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake_publisher = FakeDraftPublisher()
+    app = create_app()
+    app.dependency_overrides[get_settings] = lambda: Settings(
+        wechat_app_id="appid",
+        wechat_app_secret="secret",
+        human_review_required=False,
+    )
+    monkeypatch.setattr(
+        "wechat_agent.api.routes.build_wechat_publisher",
+        lambda _settings: fake_publisher,
+    )
+    client = TestClient(app)
+
+    response = client.post(
+        "/wechat/drafts",
+        json={
+            "article": {
+                "title": "Draft title",
+                "content": "<p>content</p>",
+                "thumb_media_id": "cover-media-id",
+            },
+        },
+    )
+
     assert response.status_code == 200
     assert response.json() == {
         "draft_media_id": "draft-media-id",
-        "publish_id": "publish-id",
+        "publish_id": None,
     }
     assert fake_publisher.calls[0][0].title == "Draft title"
-    assert fake_publisher.calls[0][1] is True
+    assert fake_publisher.calls[0][1] is False

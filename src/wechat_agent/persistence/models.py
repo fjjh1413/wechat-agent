@@ -22,6 +22,7 @@ class JobStatus(StrEnum):
     CREATED = "created"
     RESEARCHING = "researching"
     DRAFTING = "drafting"
+    NEEDS_REVISION = "needs_revision"
     REVIEWING = "reviewing"
     APPROVED = "approved"
     PUBLISHING = "publishing"
@@ -32,7 +33,10 @@ class JobStatus(StrEnum):
 class ArticleStatus(StrEnum):
     DRAFT = "draft"
     NEEDS_REVISION = "needs_revision"
+    IN_REVIEW = "in_review"
     APPROVED = "approved"
+    REJECTED = "rejected"
+    LOCKED = "locked"
     PUBLISHED = "published"
 
 
@@ -51,6 +55,19 @@ class ModelCallStatus(StrEnum):
 class WorkflowCheckpointStatus(StrEnum):
     COMPLETED = "completed"
     FAILED = "failed"
+
+
+class QualitySeverity(StrEnum):
+    INFO = "info"
+    WARNING = "warning"
+    BLOCKING = "blocking"
+
+
+class ReviewAction(StrEnum):
+    APPROVE = "approve"
+    REJECT = "reject"
+    EDIT = "edit"
+    LOCK = "lock"
 
 
 class Base(DeclarativeBase):
@@ -128,6 +145,14 @@ class ArticleRecord(TimestampMixin, Base):
         cascade="all, delete-orphan",
     )
     publications: Mapped[list["PublicationRecord"]] = relationship(back_populates="article")
+    quality_reports: Mapped[list["ArticleQualityReportRecord"]] = relationship(
+        back_populates="article",
+        cascade="all, delete-orphan",
+    )
+    reviews: Mapped[list["ArticleReviewRecord"]] = relationship(
+        back_populates="article",
+        cascade="all, delete-orphan",
+    )
 
 
 class SourceRecord(TimestampMixin, Base):
@@ -165,6 +190,50 @@ class PublicationRecord(TimestampMixin, Base):
     raw_response: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=True)
 
     article: Mapped["ArticleRecord"] = relationship(back_populates="publications")
+
+
+class ArticleQualityReportRecord(TimestampMixin, Base):
+    __tablename__ = "article_quality_reports"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    article_id: Mapped[str] = mapped_column(
+        ForeignKey("articles.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    checker_name: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
+    score: Mapped[float] = mapped_column(Float, nullable=False)
+    passed: Mapped[bool] = mapped_column(nullable=False)
+    severity: Mapped[QualitySeverity] = mapped_column(
+        Enum(QualitySeverity, native_enum=False),
+        nullable=False,
+        index=True,
+    )
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+    evidence: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+
+    article: Mapped["ArticleRecord"] = relationship(back_populates="quality_reports")
+
+
+class ArticleReviewRecord(TimestampMixin, Base):
+    __tablename__ = "article_reviews"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    article_id: Mapped[str] = mapped_column(
+        ForeignKey("articles.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    action: Mapped[ReviewAction] = mapped_column(
+        Enum(ReviewAction, native_enum=False),
+        nullable=False,
+        index=True,
+    )
+    reviewer: Mapped[str] = mapped_column(String(160), nullable=False)
+    comment: Mapped[str] = mapped_column(Text, nullable=True)
+    content_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+
+    article: Mapped["ArticleRecord"] = relationship(back_populates="reviews")
 
 
 class ModelCallRecord(TimestampMixin, Base):

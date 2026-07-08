@@ -11,11 +11,18 @@ from wechat_agent.agent.workflow import (
     JobWorkflowConflictError,
     JobWorkflowNotFoundError,
     WorkflowConfigurationError,
+    compute_article_content_hash,
 )
 from wechat_agent.config import Settings, get_settings
 from wechat_agent.domain import (
     ArticleDraftRequest,
     ArticleDraftResponse,
+    ArticleReviewActionValue,
+    ArticleReviewRequest,
+    ArticleReviewResponse,
+    ArticleStatusValue,
+    ArticleUpdateRequest,
+    ArticleUpdateResponse,
     CreateDraftRequest,
     CreateDraftResponse,
     JobAutoDraftRequest,
@@ -36,11 +43,19 @@ from wechat_agent.domain import (
     WeChatDraftArticle,
 )
 from wechat_agent.persistence.dependencies import get_db_session
-from wechat_agent.persistence.models import ArticleRecord, JobRecord, JobStatus, SourceRecord
+from wechat_agent.persistence.models import (
+    ArticleRecord,
+    ArticleStatus,
+    JobRecord,
+    JobStatus,
+    ReviewAction,
+    SourceRecord,
+)
 from wechat_agent.persistence.repositories import (
     ArticleRepository,
     InvalidJobStatusTransition,
     JobRepository,
+    ReviewRepository,
 )
 from wechat_agent.research.dependencies import get_research_service
 from wechat_agent.research.providers import ResearchProviderError
@@ -327,6 +342,99 @@ def _ranked_sources(sources: list[SourceRecord]) -> list[SourceRecord]:
     )
 
 
+@router.patch("/articles/{article_id}", response_model=ArticleUpdateResponse)
+def update_article(
+    article_id: str,
+    request: ArticleUpdateRequest,
+    session: Annotated[Session, Depends(get_db_session)],
+) -> ArticleUpdateResponse:
+    article = ArticleRepository(session).update_article(
+        article_id,
+        title=request.title,
+        content=request.content,
+        thumb_media_id=request.thumb_media_id,
+        author=request.author,
+        digest=request.digest,
+        status=ArticleStatus.NEEDS_REVISION,
+    )
+    if article is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Article not found")
+
+    content_hash = compute_article_content_hash(article)
+    ReviewRepository(session).record_action(
+        article_id=article.id,
+        action=ReviewAction.EDIT,
+        reviewer=request.reviewer,
+        comment=request.comment,
+        content_hash=content_hash,
+    )
+    if article.job_id:
+        JobRepository(session).set_status(
+            article.job_id,
+            JobStatus.NEEDS_REVISION,
+            error_message=request.comment or "Article was edited after review",
+        )
+    return ArticleUpdateResponse(
+        article_id=article.id,
+        article_status=ArticleStatusValue(article.status.value),
+        content_hash=content_hash,
+    )
+
+
+@router.post("/articles/{article_id}/reviews", response_model=ArticleReviewResponse)
+def review_article(
+    article_id: str,
+    request: ArticleReviewRequest,
+    session: Annotated[Session, Depends(get_db_session)],
+) -> ArticleReviewResponse:
+    articles = ArticleRepository(session)
+    article = articles.get_article(article_id)
+    if article is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Article not found")
+
+    action = ReviewAction(request.action.value)
+    reviews = ReviewRepository(session)
+    content_hash = compute_article_content_hash(article)
+    if action == ReviewAction.APPROVE:
+        articles.set_status(article.id, ArticleStatus.APPROVED)
+        if article.job_id:
+            JobRepository(session).set_status(article.job_id, JobStatus.APPROVED)
+    elif action == ReviewAction.REJECT:
+        articles.set_status(article.id, ArticleStatus.REJECTED)
+        if article.job_id:
+            JobRepository(session).set_status(
+                article.job_id,
+                JobStatus.NEEDS_REVISION,
+                error_message=request.comment or "Article was rejected",
+            )
+    elif action == ReviewAction.LOCK:
+        approval = reviews.latest_action(article_id=article.id, action=ReviewAction.APPROVE)
+        if approval is None or approval.content_hash != content_hash:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Article must have current approved content before it can be locked",
+            )
+        articles.set_status(article.id, ArticleStatus.LOCKED)
+        if article.job_id:
+            JobRepository(session).set_status(article.job_id, JobStatus.APPROVED)
+    else:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unsupported action")
+
+    reviews.record_action(
+        article_id=article.id,
+        action=action,
+        reviewer=request.reviewer,
+        comment=request.comment,
+        content_hash=content_hash,
+    )
+    return ArticleReviewResponse(
+        article_id=article.id,
+        action=ArticleReviewActionValue(action.value),
+        article_status=ArticleStatusValue(article.status.value),
+        content_hash=content_hash,
+    )
+
+
 @router.post("/articles/drafts", response_model=ArticleDraftResponse)
 async def generate_article_draft(
     request: ArticleDraftRequest,
@@ -399,10 +507,10 @@ async def create_wechat_draft(
     request: CreateDraftRequest,
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> CreateDraftResponse:
-    if settings.human_review_required and request.publish and not request.human_reviewed:
+    if request.publish:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="human_reviewed=true is required before publishing",
+            detail="Publishing requires an approved and locked workflow article",
         )
 
     if not settings.wechat_app_id or settings.wechat_app_secret is None:
