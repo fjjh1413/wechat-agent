@@ -6,14 +6,24 @@ services:
       POSTGRES_USER: wechat_agent
       POSTGRES_PASSWORD: wechat_agent
     ports:
-      - "5432:5432"
+      - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U wechat_agent -d wechat_agent"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
 
   redis:
     image: redis:8
     ports:
-      - "6379:6379"
+      - "${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
 
   api:
     build:
@@ -32,10 +42,23 @@ services:
       CELERY_RESULT_BACKEND: redis://redis:6379/1
       DEFAULT_THUMB_MEDIA_ID: cover-media-id
     ports:
-      - "8000:8000"
+      - "${API_PORT:-8000}:8000"
     depends_on:
-      - postgres
-      - redis
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 20
 
   worker:
     build:
@@ -52,17 +75,20 @@ services:
       CELERY_RESULT_BACKEND: redis://redis:6379/1
       DEFAULT_THUMB_MEDIA_ID: cover-media-id
     depends_on:
-      - api
-      - redis
+      api:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
 
   frontend:
     build:
       context: ./frontend
       dockerfile: Dockerfile
     ports:
-      - "5173:80"
+      - "${FRONTEND_PORT:-5173}:80"
     depends_on:
-      - api
+      api:
+        condition: service_healthy
 
 volumes:
   postgres_data:

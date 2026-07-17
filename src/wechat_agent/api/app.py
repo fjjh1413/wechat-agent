@@ -3,6 +3,7 @@ import logging
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from wechat_agent.api.hardening import InMemoryRateLimiter, security_headers_middleware
 from wechat_agent.api.observability import request_observability_middleware
 from wechat_agent.api.routes import public_router, router
 from wechat_agent.config import Settings, get_settings, secret_csv_values, secret_value
@@ -13,10 +14,27 @@ _SUPPORTED_RESEARCH_PROVIDERS = {"tavily", "firecrawl", "exa"}
 _MIN_PRODUCTION_SECRET_LENGTH = 32
 
 
-def create_app() -> FastAPI:
-    settings = get_settings()
+def create_app(settings_override: Settings | None = None) -> FastAPI:
+    settings = settings_override or get_settings()
     validate_runtime_settings(settings)
-    app = FastAPI(title=settings.app_name)
+    docs_enabled = settings.environment.lower() in _NON_PRODUCTION_ENVIRONMENTS
+    app = FastAPI(
+        title=settings.app_name,
+        docs_url="/docs" if docs_enabled else None,
+        redoc_url="/redoc" if docs_enabled else None,
+        openapi_url="/openapi.json" if docs_enabled else None,
+    )
+    if settings_override is not None:
+        app.dependency_overrides[get_settings] = lambda: settings
+    app.state.security_hsts_enabled = settings.security_hsts_enabled
+    if settings.security_headers_enabled:
+        app.middleware("http")(security_headers_middleware)
+    if settings.api_rate_limit_enabled:
+        rate_limiter = InMemoryRateLimiter(
+            requests=settings.api_rate_limit_requests,
+            window_seconds=settings.api_rate_limit_window_seconds,
+        )
+        app.middleware("http")(rate_limiter.middleware)
     app.middleware("http")(request_observability_middleware)
     app.add_exception_handler(Exception, unhandled_exception_handler)
     app.include_router(public_router)
@@ -45,6 +63,10 @@ def _production_config_issues(settings: Settings) -> list[str]:
     issues: list[str] = []
     if not settings.api_auth_enabled:
         issues.append("API auth must be enabled outside local/test environments")
+    if not settings.security_headers_enabled:
+        issues.append("SECURITY_HEADERS_ENABLED must be true outside local/test environments")
+    if not settings.api_rate_limit_enabled:
+        issues.append("API_RATE_LIMIT_ENABLED must be true outside local/test environments")
 
     api_keys = secret_csv_values(settings.api_auth_keys)
     if not api_keys:

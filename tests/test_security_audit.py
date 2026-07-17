@@ -45,6 +45,9 @@ def test_health_remains_public_when_api_auth_is_enabled() -> None:
 
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+    assert response.headers["X-Frame-Options"] == "DENY"
+    assert "frame-ancestors 'none'" in response.headers["Content-Security-Policy"]
 
 
 def test_protected_routes_require_valid_api_key() -> None:
@@ -59,6 +62,50 @@ def test_protected_routes_require_valid_api_key() -> None:
 
     assert missing.status_code == 401
     assert wrong.status_code == 401
+
+
+def test_rate_limit_blocks_repeated_requests() -> None:
+    client = TestClient(
+        create_app(
+            Settings(
+                api_auth_enabled=False,
+                api_rate_limit_enabled=True,
+                api_rate_limit_requests=2,
+                api_rate_limit_window_seconds=60,
+            )
+        )
+    )
+
+    first = client.get("/openapi.json")
+    second = client.get("/openapi.json")
+    third = client.get("/openapi.json")
+
+    assert first.status_code != 429
+    assert second.status_code != 429
+    assert third.status_code == 429
+    assert third.json() == {"detail": "Rate limit exceeded"}
+    assert third.headers["Retry-After"]
+    assert third.headers["X-RateLimit-Remaining"] == "0"
+
+
+def test_production_app_disables_public_openapi_docs() -> None:
+    app = create_app(
+        Settings(
+            environment="production",
+            api_auth_enabled=True,
+            api_auth_keys="a" * 32,
+            database_url="postgresql+psycopg://prod_user:prod_password@db:5432/wechat_agent",
+            wechat_app_id="wx-app-id",
+            wechat_app_secret="s" * 32,
+            default_search_provider="exa",
+            exa_api_key="e" * 32,
+        )
+    )
+    client = TestClient(app)
+
+    assert client.get("/docs").status_code == 404
+    assert client.get("/redoc").status_code == 404
+    assert client.get("/openapi.json").status_code == 404
 
 
 def test_valid_api_key_allows_write_and_records_audit_log() -> None:
@@ -97,3 +144,22 @@ def test_production_runtime_rejects_disabled_api_auth() -> None:
         assert "API auth must be enabled" in str(exc)
     else:
         raise AssertionError("production startup accepted disabled API auth")
+
+
+def test_production_runtime_rejects_disabled_hardening() -> None:
+    settings = Settings(
+        environment="production",
+        api_auth_enabled=True,
+        api_auth_keys="a" * 32,
+        security_headers_enabled=False,
+        api_rate_limit_enabled=False,
+    )
+
+    try:
+        validate_runtime_settings(settings)
+    except RuntimeError as exc:
+        message = str(exc)
+        assert "SECURITY_HEADERS_ENABLED must be true" in message
+        assert "API_RATE_LIMIT_ENABLED must be true" in message
+    else:
+        raise AssertionError("production startup accepted disabled hardening")

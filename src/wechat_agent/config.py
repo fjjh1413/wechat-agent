@@ -27,6 +27,11 @@ class Settings(BaseSettings):
     celery_task_eager_propagates: bool = False
     celery_task_store_eager_result: bool = False
     celery_worker_max_retries: int = 3
+    security_headers_enabled: bool = True
+    security_hsts_enabled: bool = False
+    api_rate_limit_enabled: bool = True
+    api_rate_limit_requests: int = Field(default=120, ge=1, le=100_000)
+    api_rate_limit_window_seconds: int = Field(default=60, ge=1, le=86_400)
 
     wechat_app_id: str | None = None
     wechat_app_secret: SecretStr | None = None
@@ -47,6 +52,8 @@ class Settings(BaseSettings):
     human_review_required: bool = True
 
     default_model: str = "openai/gpt-5-mini"
+    llm_api_base: str | None = None
+    llm_api_key: SecretStr | None = Field(default=None)
     litellm_api_base: str | None = None
     litellm_api_key: SecretStr | None = Field(default=None)
 

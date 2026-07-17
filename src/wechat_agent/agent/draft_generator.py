@@ -1,6 +1,7 @@
 from collections.abc import Sequence
 from typing import Any, Protocol
 
+import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from wechat_agent.domain import ArticleDraftRequest, ChatMessage, WeChatDraftArticle
@@ -29,10 +30,19 @@ class ArticleDraftLLMOutput(BaseModel):
     content_html: str = Field(min_length=1)
 
 
-class LiteLLMClient:
-    def __init__(self, *, api_base: str | None = None, api_key: str | None = None) -> None:
-        self.api_base = api_base
+class OpenAICompatibleLLMClient:
+    def __init__(
+        self,
+        *,
+        api_base: str | None = None,
+        api_key: str | None = None,
+        timeout: float = 60.0,
+        http_client: httpx.AsyncClient | None = None,
+    ) -> None:
+        self.api_base = (api_base or "https://api.openai.com/v1").rstrip("/")
         self.api_key = api_key
+        self.timeout = timeout
+        self.http_client = http_client
 
     async def complete_json(
         self,
@@ -41,15 +51,11 @@ class LiteLLMClient:
         messages: Sequence[ChatMessage],
         response_schema: dict[str, Any],
     ) -> str:
-        try:
-            from litellm import acompletion
-        except ModuleNotFoundError as exc:
-            raise ArticleGenerationError(
-                "litellm is not installed; run python -m pip install -e \".[dev]\""
-            ) from exc
+        if not self.api_key:
+            raise ArticleGenerationError("LLM_API_KEY is not configured")
 
-        kwargs: dict[str, Any] = {
-            "model": model,
+        payload: dict[str, Any] = {
+            "model": _model_name_for_request(model),
             "messages": [message.model_dump() for message in messages],
             "response_format": {
                 "type": "json_schema",
@@ -60,16 +66,46 @@ class LiteLLMClient:
                 },
             },
         }
-        if self.api_base:
-            kwargs["api_base"] = self.api_base
-        if self.api_key:
-            kwargs["api_key"] = self.api_key
+        headers = {
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json",
+        }
 
-        response = await acompletion(**kwargs)
-        content = response.choices[0].message.content
-        if not content:
-            raise ArticleGenerationError("LLM response did not include content")
-        return str(content)
+        if self.http_client is not None:
+            data = await self._post_chat_completion(self.http_client, payload, headers)
+        else:
+            async with httpx.AsyncClient(timeout=self.timeout) as client:
+                data = await self._post_chat_completion(client, payload, headers)
+        return _extract_message_content(data)
+
+    async def _post_chat_completion(
+        self,
+        client: httpx.AsyncClient,
+        payload: dict[str, Any],
+        headers: dict[str, str],
+    ) -> dict[str, Any]:
+        try:
+            response = await client.post(
+                f"{self.api_base}/chat/completions",
+                json=payload,
+                headers=headers,
+            )
+        except httpx.HTTPError as exc:
+            raise ArticleGenerationError(f"LLM request failed: {exc}") from exc
+
+        if response.status_code >= 400:
+            raise ArticleGenerationError(
+                f"LLM request failed with status {response.status_code}: "
+                f"{_response_preview(response)}"
+            )
+
+        try:
+            data = response.json()
+        except ValueError as exc:
+            raise ArticleGenerationError("LLM response was not valid JSON") from exc
+        if not isinstance(data, dict):
+            raise ArticleGenerationError("LLM response JSON was not an object")
+        return data
 
 
 class ArticleDraftGenerator:
@@ -151,3 +187,30 @@ def _format_sources(request: ArticleDraftRequest) -> str:
             )
         )
     return "\n\n".join(formatted_sources)
+
+
+def _model_name_for_request(model: str) -> str:
+    provider, separator, model_name = model.partition("/")
+    if separator and provider == "openai":
+        return model_name
+    return model
+
+
+def _extract_message_content(data: dict[str, Any]) -> str:
+    choices = data.get("choices")
+    if not isinstance(choices, list) or not choices:
+        raise ArticleGenerationError("LLM response did not include choices")
+    first_choice = choices[0]
+    if not isinstance(first_choice, dict):
+        raise ArticleGenerationError("LLM response choice was not an object")
+    message = first_choice.get("message")
+    if not isinstance(message, dict):
+        raise ArticleGenerationError("LLM response choice did not include a message")
+    content = message.get("content")
+    if not isinstance(content, str) or not content.strip():
+        raise ArticleGenerationError("LLM response did not include content")
+    return content
+
+
+def _response_preview(response: httpx.Response) -> str:
+    return response.text[:500].replace("\n", " ").replace("\r", " ")

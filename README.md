@@ -82,6 +82,18 @@ Run all local checks:
 .\scripts\check.ps1
 ```
 
+Run an isolated Docker runtime smoke test:
+
+```powershell
+.\scripts\docker-smoke.ps1
+```
+
+The Docker smoke script uses `COMPOSE_PROJECT_NAME=wechat-agent-smoke` and isolated host ports
+`18000`, `15173`, `15432`, and `16379`. It starts PostgreSQL, Redis, the API, worker, and frontend,
+verifies the API and frontend, runs the config and mock WeChat smoke checks inside the API
+container, then removes only the smoke stack and its isolated volumes. Docker Desktop must be
+running first.
+
 Run deployment smoke checks:
 
 ```powershell
@@ -126,6 +138,12 @@ local credentials, `WECHAT_APP_ID` and `WECHAT_APP_SECRET` must be present, and 
 `DEFAULT_SEARCH_PROVIDER` must have its API key. Unexpected server errors return a generic
 `Internal server error` response while details stay in logs; known external API error payloads are
 redacted before being returned.
+Production startup also requires security headers and API rate limiting to remain enabled. Public
+FastAPI docs are disabled outside `local` and `test`. Responses include CSP, frame denial,
+`nosniff`, referrer, and permissions-policy headers; enable `SECURITY_HSTS_ENABLED=true` only when
+the service is actually served through HTTPS. The built-in rate limiter is process-local and
+intended as a conservative default; multi-instance production deployments should place an external
+gateway or Redis-backed limiter in front of the API.
 
 Publishing through the workflow is blocked unless the persisted article is both `approved` and
 `locked`. The legacy `human_reviewed` request flag is not treated as approval. Direct
@@ -282,6 +300,10 @@ Invoke-RestMethod -Method Post `
 ```
 
 Model switching is handled by the `model` request field. If omitted, the API uses `DEFAULT_MODEL`.
+The default model client calls an OpenAI-compatible `/chat/completions` endpoint with JSON Schema
+structured output. Configure it with `LLM_API_KEY` and optionally `LLM_API_BASE`; the older
+`LITELLM_API_KEY` and `LITELLM_API_BASE` environment variables are still accepted for local
+backward compatibility.
 
 ## Prepare Media And Formatting
 
@@ -440,8 +462,8 @@ Invoke-RestMethod -Method Post `
 - Playwright locator fill: https://playwright.dev/python/docs/api/class-locator#locator-fill
 - Playwright browser close/disconnect semantics: https://playwright.dev/python/docs/api/class-browser#browser-close
 - Chrome remote debugging profile security: https://developer.chrome.com/blog/remote-debugging-port
-- LiteLLM structured outputs: https://docs.litellm.ai/docs/completion/json_mode
-- LiteLLM API key and API base configuration: https://docs.litellm.ai/docs/set_keys
+- OpenAI structured outputs: https://platform.openai.com/docs/guides/structured-outputs
+- OpenAI Chat Completions API: https://platform.openai.com/docs/api-reference/chat/create
 - HTTPX async client and timeouts: https://www.python-httpx.org/api/
 - Tavily Search endpoint and bearer auth: https://docs.tavily.com/documentation/api-reference/endpoint/search
 - Tavily API introduction: https://docs.tavily.com/documentation/api-reference/introduction

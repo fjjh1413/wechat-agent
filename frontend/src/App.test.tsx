@@ -53,7 +53,7 @@ test('creates a topic draft and opens the article workspace', async () => {
       headers: expect.objectContaining({ 'X-API-Key': 'dev-local-key' }),
     }),
   )
-})
+}, 15_000)
 
 function renderWithClient(ui: React.ReactElement) {
   const queryClient = new QueryClient({

@@ -1,10 +1,16 @@
 import asyncio
+import json
 from collections.abc import Sequence
 from typing import Any
 
+import httpx
 import pytest
 
-from wechat_agent.agent.draft_generator import ArticleDraftGenerator, ArticleGenerationError
+from wechat_agent.agent.draft_generator import (
+    ArticleDraftGenerator,
+    ArticleGenerationError,
+    OpenAICompatibleLLMClient,
+)
 from wechat_agent.domain import ArticleDraftRequest, ChatMessage, SourceDocument
 
 
@@ -78,3 +84,60 @@ def test_generator_rejects_invalid_llm_json() -> None:
 
     with pytest.raises(ArticleGenerationError, match="valid article JSON"):
         asyncio.run(generator.generate(request, model="openai/gpt-5-mini"))
+
+
+def test_openai_compatible_client_posts_json_schema_request() -> None:
+    seen_requests: list[httpx.Request] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        seen_requests.append(request)
+        payload = json.loads(request.content)
+        assert payload["model"] == "gpt-5-mini"
+        assert payload["response_format"]["type"] == "json_schema"
+        assert request.headers["Authorization"] == "Bearer test-key"
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "content": (
+                                '{"title":"Title","digest":null,'
+                                '"content_html":"<p>Body</p>"}'
+                            )
+                        }
+                    }
+                ]
+            },
+        )
+
+    async def run() -> str:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http_client:
+            client = OpenAICompatibleLLMClient(
+                api_base="https://llm.example/v1",
+                api_key="test-key",
+                http_client=http_client,
+            )
+            return await client.complete_json(
+                model="openai/gpt-5-mini",
+                messages=[ChatMessage(role="user", content="write")],
+                response_schema={"type": "object"},
+            )
+
+    result = asyncio.run(run())
+
+    assert result == '{"title":"Title","digest":null,"content_html":"<p>Body</p>"}'
+    assert str(seen_requests[0].url) == "https://llm.example/v1/chat/completions"
+
+
+def test_openai_compatible_client_requires_api_key() -> None:
+    client = OpenAICompatibleLLMClient()
+
+    with pytest.raises(ArticleGenerationError, match="LLM_API_KEY"):
+        asyncio.run(
+            client.complete_json(
+                model="openai/gpt-5-mini",
+                messages=[ChatMessage(role="user", content="write")],
+                response_schema={"type": "object"},
+            )
+        )
